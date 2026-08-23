@@ -103,6 +103,14 @@ if ($ModelDir) {
     Copy-Item $_.FullName (Join-Path $sovitsDir $_.Name) -Force
     Write-Ok "SoVITS 权重：$($_.Name)"
   }
+  # 参考音频 wav：一并复制到插件数据目录 refs（合成必须）
+  $refsDir = Join-Path $dshHome 'atri\refs'
+  New-Item -ItemType Directory -Force -Path $refsDir | Out-Null
+  $wavs = Get-ChildItem $ModelDir -Filter '*.wav' -File -ErrorAction SilentlyContinue
+  if ($wavs) {
+    $wavs | ForEach-Object { Copy-Item $_.FullName (Join-Path $refsDir $_.Name) -Force }
+    Write-Ok "参考音频已就绪：$($wavs.Count) 个 wav"
+  }
 } else {
   Write-Warn '未找到 ATRI 权重（*.pth / *.ckpt），请部署后手动放入 GPT_weights/ 与 SoVITS_weights/'
 }

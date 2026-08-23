@@ -1,0 +1,8 @@
+{
+  "name": "atri-for-dsh",
+  "version": "1.0.0",
+  "description": "ATRI (亚托莉) 智能助手 —— DeepSeek Harness 插件：Live2D 立绘 + GPT-SoVITS 语音 + 长期记忆 + 主动搭话 + AI 聊天",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true
+}

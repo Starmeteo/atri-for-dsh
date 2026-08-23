@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATRI SYSTEM</title>
+<link rel="stylesheet" href="/atri/web/panel.css">
+</head>
+<body>
+  <div id="terminal">
+    <div id="t-top">
+      <span class="t-light"></span>
+      <span class="t-brand">ATRI</span>
+      <span class="t-spacer"></span>
+      <span class="t-clock-group">SYSTEM <span id="t-clock">--:--</span></span>
+      <button id="close-btn" title="关闭亚托莉">×</button>
+    </div>
+
+    <div id="screen">
+      <!-- 海天背景（CSS 程序化绘制；可放 assets/img/bg.jpg 自定义） -->
+      <div id="sky">
+        <div id="sun"></div>
+        <div class="cloud" id="c1"></div>
+        <div class="cloud" id="c2"></div>
+        <div id="glow"></div>
+        <div id="sea"></div>
+      </div>
+      <div id="bg-img" class="hidden"></div>
+
+      <canvas id="atri-canvas"></canvas>
+
+      <div id="atri-placeholder" hidden>
+        <div class="ph-body"></div>
+        <div class="ph-head"></div>
+      </div>
+
+      <!-- 开机动画 -->
+      <div id="boot">
+        <div class="boot-scanline"></div>
+        <div class="boot-title">ATRI</div>
+        <div class="boot-lines">
+          <div class="boot-line" id="boot-line1"></div>
+          <div class="boot-line" id="boot-line2"></div>
+          <div class="boot-line" id="boot-line3"></div>
+        </div>
+        <div class="boot-loading">ROBOT GIRL, STARTING...</div>
+        <div class="boot-version">- My Dear Moments -</div>
+      </div>
+
+      <!-- 首次交互提示 -->
+      <div id="unlock" class="hidden">
+        <button id="unlock-btn">🔊 点击以启用语音</button>
+      </div>
+
+      <!-- 提示条（搭话/播报中文） -->
+      <div id="notice" class="hidden"></div>
+
+      <div id="errline" class="hidden"></div>
+      <div id="status-chip">● connecting…</div>
+    </div>
+
+    <div id="t-bottom">
+      <div id="history"></div>
+      <div id="chat-row">
+        <input id="chat-input" type="text" placeholder="和亚托莉说话…" autocomplete="off">
+        <button id="chat-send" title="发送">➤</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/atri/web/emotion.js"></script>
+  <script src="/atri/web/panel.js"></script>
+</body>
+</html>

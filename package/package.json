@@ -1,0 +1,20 @@
+{
+  "name": "atri-for-dsh",
+  "version": "1.0.0",
+  "description": "ATRI (亚托莉) 助手：Live2D 海天终端 + GPT-SoVITS 日语语音 + 长期记忆，DeepSeek Harness 插件",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./host.mjs",
+    "./index.js": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "license": "MIT"
+}

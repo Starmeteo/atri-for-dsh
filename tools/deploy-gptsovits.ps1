@@ -1,0 +1,138 @@
+﻿#requires -Version 5.1
+# ============================================================
+# ATRI for DSH — GPT-SoVITS 自动部署管理（best-effort）
+# 统一安装位置：%DSH_HOME%\atri\gptsovits（与插件运行数据同目录，升级不丢）
+# 用法：
+#   -Action Deploy  自动：clone 官方仓库 → 装依赖 → 放入 ATRI 权重 → 启动 api_v2
+#   -Action Clear   清除部署（删除 %DSH_HOME%\atri\gptsovits）
+#   -Action Status  输出部署状态（目录/权重/依赖标记）
+# 失败不致命：可手动按 docs/gptsovits-setup.md 部署，或改用 Edge TTS。
+# ============================================================
+param(
+  [string]$Action = 'Deploy',   # Deploy | Clear | Status
+  [string]$InstallDir = '',
+  [string]$ModelDir = ''
+)
+$ErrorActionPreference = 'Continue'
+
+function Write-Info { Write-Host $args -ForegroundColor Cyan }
+function Write-Ok   { Write-Host $args -ForegroundColor Green }
+function Write-Warn { Write-Host $args -ForegroundColor Yellow }
+
+$dshHome = $env:DSH_HOME
+if (-not $dshHome) { $dshHome = Join-Path $env:USERPROFILE '.dsh' }
+if (-not $InstallDir) { $InstallDir = Join-Path $dshHome 'atri\gptsovits' }
+
+# ---------- Clear ----------
+if ($Action -eq 'Clear') {
+  if (Test-Path $InstallDir) {
+    Remove-Item $InstallDir -Recurse -Force
+    Write-Ok "已清除 GPT-SoVITS 部署：$InstallDir"
+  } else {
+    Write-Ok '没有可清除的部署（目录不存在）'
+  }
+  exit 0
+}
+
+# ---------- Status ----------
+if ($Action -eq 'Status') {
+  $dir = Test-Path $InstallDir
+  $api = Test-Path (Join-Path $InstallDir 'api_v2.py')
+  $gpt = Test-Path (Join-Path $InstallDir 'GPT_weights\atri_e25_s5250.pth')
+  $sov = Test-Path (Join-Path $InstallDir 'SoVITS_weights\atri-e10.ckpt')
+  Write-Host "dir=$dir api=$api gpt=$gpt sov=$sov"
+  exit 0
+}
+
+# ---------- Deploy ----------
+if (-not $ModelDir) {
+  # 探测模型权重目录：工作区 ATRI_GPT-SoVITS / 数据目录 refs
+  foreach ($c in @('D:\ATRI-for-dsh\ATRI_GPT-SoVITS', (Join-Path $dshHome 'atri\refs'))) {
+    if (Test-Path (Join-Path $c '*.pth')) { $ModelDir = $c; break }
+  }
+}
+
+Write-Host ''
+Write-Info '== GPT-SoVITS 自动部署（best-effort）=='
+Write-Host "安装目录：$InstallDir"
+Write-Host "模型目录：$($ModelDir -or '未找到（跳过权重复制）')"
+
+# 1) git / python 检查
+$git = $null
+try { $git = (Get-Command git -ErrorAction Stop).Source } catch { $git = $null }
+if (-not $git) { Write-Warn '未检测到 git，无法自动部署。请手动部署（docs/gptsovits-setup.md）或改用 Edge TTS。'; exit 1 }
+$python = $null
+try { $python = (Get-Command python -ErrorAction Stop).Source } catch { $python = $null }
+if (-not $python) { Write-Warn '未检测到 python，无法自动部署。请手动部署或改用 Edge TTS。'; exit 1 }
+
+# 2) clone
+if (-not (Test-Path (Join-Path $InstallDir 'api_v2.py'))) {
+  New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+  Write-Info '克隆 GPT-SoVITS 仓库（约 300MB，视网络而定）…'
+  git clone --depth 1 https://github.com/RVC-Boss/GPT-SoVITS.git $InstallDir 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $InstallDir 'api_v2.py'))) {
+    Write-Warn 'clone 失败。请手动部署（docs/gptsovits-setup.md）或改用 Edge TTS。'
+    exit 1
+  }
+} else {
+  Write-Ok '仓库已存在，跳过 clone'
+}
+
+# 3) 依赖（可能耗时数分钟；失败容忍）
+Write-Info '安装 Python 依赖（pip install -r requirements.txt，耗时较长）…'
+Push-Location $InstallDir
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $python -m pip install --quiet -r requirements.txt 2>$null
+$depOk = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEap
+Pop-Location
+if ($depOk) { Write-Ok '依赖安装完成' } else { Write-Warn '依赖安装不完整（可能缺 torch 等），继续尝试…' }
+
+# 4) 权重复制
+if ($ModelDir) {
+  $gptDir = Join-Path $InstallDir 'GPT_weights'
+  $sovitsDir = Join-Path $InstallDir 'SoVITS_weights'
+  New-Item -ItemType Directory -Force -Path $gptDir, $sovitsDir | Out-Null
+  Get-ChildItem $ModelDir -Filter '*.pth' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $gptDir $_.Name) -Force
+    Write-Ok "GPT 权重：$($_.Name)"
+  }
+  Get-ChildItem $ModelDir -Filter '*.ckpt' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $sovitsDir $_.Name) -Force
+    Write-Ok "SoVITS 权重：$($_.Name)"
+  }
+} else {
+  Write-Warn '未找到 ATRI 权重（*.pth / *.ckpt），请部署后手动放入 GPT_weights/ 与 SoVITS_weights/'
+}
+
+# 5) 启动 api_v2（后台，写日志）
+$logFile = Join-Path $dshHome 'atri\gptsovits-api.log'
+Write-Info '启动 GPT-SoVITS API（127.0.0.1:9880，首次加载模型需等待）…'
+$api = Join-Path $InstallDir 'api_v2.py'
+if (Test-Path $api) {
+  Start-Process -FilePath $python -ArgumentList @($api, '-a', '127.0.0.1', '-p', '9880') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
+} else {
+  Write-Warn '未找到 api_v2.py（旧版仓库可能是 api.py），尝试 api.py …'
+  $api = Join-Path $InstallDir 'api.py'
+  if (Test-Path $api) {
+    Start-Process -FilePath $python -ArgumentList @($api, '-a', '127.0.0.1', '-p', '9880') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
+  }
+}
+
+# 6) 探测
+$ok = $false
+for ($i = 0; $i -lt 30; $i++) {
+  Start-Sleep -Seconds 2
+  try {
+    $resp = Invoke-WebRequest -Uri 'http://127.0.0.1:9880/docs' -UseBasicParsing -TimeoutSec 3
+    if ($resp.StatusCode -eq 200) { $ok = $true; break }
+  } catch { }
+}
+if ($ok) {
+  Write-Ok 'GPT-SoVITS API 已就绪（127.0.0.1:9880）！亚托莉专属音色可用。'
+} else {
+  Write-Warn 'API 尚未就绪（模型加载较慢或启动失败）。日志：' + $logFile
+  Write-Warn '可稍后手动启动：python api_v2.py -a 127.0.0.1 -p 9880（在安装目录），或改用 Edge TTS。'
+}
+Write-Host ''

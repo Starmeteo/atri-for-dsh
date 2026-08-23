@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "url": "/atri/assets/live2d/atri/atri_8.model3.json",
+      "format": "cubism4",
+      "scale": 1,
+      "layout": {
+        "scale": 1.06,
+        "x": 0,
+        "y": 0,
+        "yRatio": 0.46
+      },
+      "note": "extracted from atri.exe (Live2D Cubism 3)"
+    }
+  ],
+  "image": "live2d/atri/icon.jpg",
+  "placeholder": true
+}

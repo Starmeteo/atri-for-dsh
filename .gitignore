@@ -1,0 +1,13 @@
+# 运行时数据（动态演示/开发模式）
+.atri-data/
+atri-data/
+dist/
+
+# 杂项
+*.pyc
+__pycache__/
+*.log
+Thumbs.db
+
+node_modules/
+package-lock.json

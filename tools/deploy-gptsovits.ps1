@@ -4,12 +4,14 @@
 # 统一安装位置：%DSH_HOME%\atri\gptsovits（与插件运行数据同目录，升级不丢）
 # 用法：
 #   -Action Deploy  自动：clone 官方仓库 → 装依赖 → 放入 ATRI 权重 → 启动 api_v2
-#   -Action Clear   清除部署（删除 %DSH_HOME%\atri\gptsovits）
+#   -Action Clear   清除部署（删除安装目录）
+#   -Action ImportWeights  从指定文件夹导入权重（pth/ckpt/wav）到部署目录与 refs，并重启 API
+#   -Action RestartApi    重启 api_v2（导入权重后生效）
 #   -Action Status  输出部署状态（目录/权重/依赖标记）
 # 失败不致命：可手动按 docs/gptsovits-setup.md 部署，或改用 Edge TTS。
 # ============================================================
 param(
-  [string]$Action = 'Deploy',   # Deploy | Clear | Status
+  [string]$Action = 'Deploy',   # Deploy | Clear | Status | ImportWeights | RestartApi
   [string]$InstallDir = '',
   [string]$ModelDir = ''
 )
@@ -41,6 +43,67 @@ if ($Action -eq 'Status') {
   $gpt = Test-Path (Join-Path $InstallDir 'GPT_weights\atri_e25_s5250.pth')
   $sov = Test-Path (Join-Path $InstallDir 'SoVITS_weights\atri-e10.ckpt')
   Write-Host "dir=$dir api=$api gpt=$gpt sov=$sov"
+  exit 0
+}
+
+# ---------- ImportWeights ----------
+if ($Action -eq 'ImportWeights') {
+  if (-not $ModelDir -or -not (Test-Path $ModelDir)) {
+    Write-Warn "权重文件夹不存在：$ModelDir"
+    exit 1
+  }
+  $gptDir = Join-Path $InstallDir 'GPT_weights'
+  $sovitsDir = Join-Path $InstallDir 'SoVITS_weights'
+  $refsDir = Join-Path $dshHome 'atri\refs'
+  New-Item -ItemType Directory -Force -Path $gptDir, $sovitsDir, $refsDir | Out-Null
+  $pthCount = 0; $ckptCount = 0; $wavCount = 0
+  Get-ChildItem $ModelDir -Filter '*.pth' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $gptDir $_.Name) -Force; $pthCount++
+    Write-Ok "GPT 权重：$($_.Name)"
+  }
+  Get-ChildItem $ModelDir -Filter '*.ckpt' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $sovitsDir $_.Name) -Force; $ckptCount++
+    Write-Ok "SoVITS 权重：$($_.Name)"
+  }
+  Get-ChildItem $ModelDir -Filter '*.wav' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $refsDir $_.Name) -Force; $wavCount++
+  }
+  if ($pthCount -eq 0 -or $ckptCount -eq 0) {
+    Write-Warn "导入不完整：pth=$pthCount ckpt=$ckptCount wav=$wavCount（至少需要 1 个 pth 与 1 个 ckpt）"
+    exit 1
+  }
+  Write-Ok "导入完成：pth=$pthCount ckpt=$ckptCount wav=$wavCount"
+  # 若已部署则重启 API 让新权重生效
+  $api = Join-Path $InstallDir 'api_v2.py'
+  if (-not (Test-Path $api)) { $api = Join-Path $InstallDir 'api.py' }
+  if (Test-Path $api) {
+    Write-Info '重启 API 以加载新权重…'
+    & "$PSScriptRoot\deploy-gptsovits.ps1" -Action RestartApi -InstallDir $InstallDir
+  } else {
+    Write-Warn '尚未部署 GPT-SoVITS，跳过 API 重启（权重已就位，部署后即可使用）'
+  }
+  exit 0
+}
+
+# ---------- RestartApi ----------
+if ($Action -eq 'RestartApi') {
+  $python = $null
+  try { $python = (Get-Command python -ErrorAction Stop).Source } catch { $python = $null }
+  if (-not $python) { Write-Warn '未检测到 python，无法重启 API'; exit 1 }
+  Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*api_v2.py*' -or $_.CommandLine -like '*api.py*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 2
+  $logFile = Join-Path $dshHome 'atri\gptsovits-api.log'
+  $api = Join-Path $InstallDir 'api_v2.py'
+  if (-not (Test-Path $api)) { $api = Join-Path $InstallDir 'api.py' }
+  if (Test-Path $api) {
+    Start-Process -FilePath $python -ArgumentList @($api, '-a', '127.0.0.1', '-p', '9880') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
+    Write-Ok 'API 已重启，模型重新加载中…'
+  } else {
+    Write-Warn "未找到 api_v2.py / api.py（$InstallDir），无法重启 API"
+    exit 1
+  }
   exit 0
 }
 

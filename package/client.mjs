@@ -44,6 +44,8 @@ export function apply(ctx) {
       ".atri-card-title{font-weight:700;font-size:13px;color:var(--dsw-alias-label-primary);margin-bottom:6px;}" +
       ".atri-card-desc{font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.6;margin-bottom:8px;}" +
       ".atri-card-status{font-size:12px;color:var(--dsw-alias-state-warn-primary);margin-bottom:10px;}" +
+      ".atri-card-warn{color:var(--dsw-alias-state-error-primary);margin-top:-6px;}" +
+      ".atri-row-label{font-size:12px;color:var(--dsw-alias-label-primary);white-space:nowrap;min-width:56px;}" +
       ".atri-card-actions{display:flex;gap:8px;}" +
       ".atri-btn-danger{border-color:var(--dsw-alias-state-error-primary)!important;color:var(--dsw-alias-state-error-primary)!important;}" +
       ".atri-settings-btn:disabled{opacity:.5;cursor:not-allowed;}" +
@@ -83,14 +85,14 @@ export function apply(ctx) {
 
     const configStore = createStore(null)
     const statusStore = createStore({ tts: '', queue: 0, cache: 0, error: '', pendingClose: null })
-    const gptStore = createStore({ dirOk: false, weightsOk: false, apiUp: false, pythonOk: false, deploying: false, clearing: false, dir: '', error: '' })
+    const gptStore = createStore({ dirOk: false, weightsOk: false, refsOk: false, apiUp: false, pythonOk: false, deploying: false, clearing: false, dir: '', error: '' })
 
     async function refreshGptStatus() {
       try {
         const r = await hostLocal.call('gptStatus', {})
         if (r && typeof r === 'object') {
           const cur = gptStore.get()
-          const next = { dirOk: !!r.dirOk, weightsOk: !!r.weightsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || '', error: r.error || '' }
+          const next = { dirOk: !!r.dirOk, weightsOk: !!r.weightsOk, refsOk: !!r.refsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || '', error: r.error || '' }
           const json = JSON.stringify(next)
           if (json !== JSON.stringify(cur)) gptStore.set(next)
         }
@@ -294,25 +296,89 @@ export function apply(ctx) {
     function GptCard() {
       const gpt = useStore(gptStore)
       const busy = gpt.deploying || gpt.clearing
+      const [dirInput, setDirInput] = React.useState('')
+      const [importPath, setImportPath] = React.useState('')
+      const [importMsg, setImportMsg] = React.useState('')
+      const [importing, setImporting] = React.useState(false)
+      const dirShown = dirInput.length > 0 ? dirInput : (gpt.dir || '%DSH_HOME%\\atri\\gptsovits')
       let statusLine = ''
+      let warnLine = ''
       if (gpt.deploying) statusLine = '⏳ 正在部署（clone + 依赖 + 权重 + 启动，可能需要 20~60 分钟，可在设置页停留等待）…'
       else if (gpt.clearing) statusLine = '🧹 正在清除部署…'
       else if (gpt.apiUp) statusLine = '✅ API 运行中（' + gpt.dir + '）'
       else if (gpt.dirOk && gpt.weightsOk) statusLine = '📦 已部署但 API 未启动（依赖可能未装完，可尝试重新部署）'
       else if (gpt.dirOk) statusLine = '📦 已下载仓库，权重/依赖未就绪'
       else statusLine = '未部署（需要 git + Python + 网络，下载约 2GB）'
+      if (!gpt.deploying && !gpt.clearing) {
+        if (!gpt.weightsOk) warnLine = '⚠ 缺少权重（*.pth / *.ckpt）'
+        if (!gpt.refsOk) warnLine += (warnLine ? '；' : '⚠ ') + '缺少参考音频（refs 无 wav，无法合成）'
+      }
       const btn = (label, onClick, danger) => React.createElement('button', {
         className: 'atri-settings-btn' + (danger ? ' atri-btn-danger' : ''),
         disabled: busy,
         onClick,
       }, label)
+      const saveDir = () => {
+        patchConfig({ gptsovitsDir: dirInput.trim() })
+        setDirInput('')
+        refreshGptStatus()
+      }
+      const doImport = async () => {
+        const path = importPath.trim()
+        if (!path) { setImportMsg('⚠ 请先填写权重文件夹路径'); return }
+        setImporting(true)
+        setImportMsg('⏳ 正在导入并重启 API…')
+        try {
+          const r = await hostLocal.call('importGptWeights', { path })
+          if (r && r.ok) { setImportMsg('✅ 导入成功，API 重启中（首次加载模型较慢）'); setImportPath('') }
+          else setImportMsg('⚠ ' + (r && r.error ? r.error : '导入失败'))
+        } catch (e) {
+          setImportMsg('⚠ ' + String(e && e.message ? e.message : e))
+        }
+        setImporting(false)
+        refreshGptStatus()
+      }
       return React.createElement('div', { className: 'atri-card' },
         React.createElement('div', { className: 'atri-card-title' }, '亚托莉原声（GPT-SoVITS）'),
-        React.createElement('div', { className: 'atri-card-desc' }, '训练自游戏原声的专属音色。一键部署到统一位置：' + (gpt.dir || '%DSH_HOME%\\atri\\gptsovits') + '，部署完成后在下方把 TTS 通道切到 GPT-SoVITS 即可启用；想释放空间可随时清除。'),
+        React.createElement('div', { className: 'atri-card-desc' }, '训练自游戏原声的专属音色。一键部署到下方设置的目录，部署完成后导入权重并切换 TTS 通道即可启用；想释放空间可随时清除。'),
         React.createElement('div', { className: 'atri-card-status' }, statusLine),
+        warnLine ? React.createElement('div', { className: 'atri-card-status atri-card-warn' }, warnLine) : null,
         React.createElement('div', { className: 'atri-card-actions' },
           btn(gpt.deploying ? '部署中…' : (gpt.dirOk ? '重新部署' : '一键部署'), () => { hostLocal.call('deployGptSoVITS', {}).catch(() => {}) }),
           btn(gpt.clearing ? '清除中…' : '清除', () => { hostLocal.call('clearGptSoVITS', {}).catch(() => {}) }, true),
+        ),
+        React.createElement('div', { className: 'atri-settings-row', style: { marginTop: '10px' } },
+          React.createElement('span', { className: 'atri-row-label' }, '部署位置'),
+          React.createElement('input', {
+            className: 'atri-input',
+            type: 'text',
+            value: dirShown,
+            placeholder: '%DSH_HOME%\\atri\\gptsovits',
+            onChange: (e) => setDirInput(e.target.value),
+          }),
+          React.createElement('button', {
+            className: 'atri-settings-btn',
+            onClick: saveDir,
+          }, '保存位置'),
+        ),
+        React.createElement('div', { className: 'atri-settings-row', style: { marginTop: '10px' } },
+          React.createElement('span', { className: 'atri-row-label' }, '导入权重'),
+          React.createElement('input', {
+            className: 'atri-input',
+            type: 'text',
+            value: importPath,
+            placeholder: 'D:\\ATRI_GPT-SoVITS（含 *.pth、*.ckpt、参考 wav 的文件夹）',
+            onChange: (e) => setImportPath(e.target.value),
+          }),
+          React.createElement('button', {
+            className: 'atri-settings-btn',
+            disabled: importing,
+            onClick: doImport,
+          }, importing ? '导入中…' : '导入'),
+        ),
+        React.createElement('div', { className: 'atri-card-desc', style: { marginTop: '6px' } },
+          '权重需自行获取：' +
+          (importMsg || '从 HuggingFace（2DIPW/ATRI_GPT-SoVITS）或你已有的 ATRI_GPT-SoVITS 压缩包解压出文件夹，里面应包含 atri_e25_s5250.pth、atri-e10.ckpt 与参考音频 wav；导入后会自动复制到部署目录并重启 API。'),
         ),
       )
     }

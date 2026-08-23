@@ -123,6 +123,7 @@ return {
       idleChatOn: true,
       idleChatMs: 1200000,
       provider: 'edge',
+      gptsovitsDir: '',
       edgeVoice: 'ja-JP-NanamiNeural',
       edgeRate: '+0%',
       edgePitch: '+0Hz',
@@ -460,6 +461,7 @@ return {
       if (typeof p.idleChatOn === 'boolean') out.idleChatOn = p.idleChatOn
       if (typeof p.idleChatMs === 'number' && p.idleChatMs >= 60000 && p.idleChatMs <= 86400000) out.idleChatMs = Math.floor(p.idleChatMs)
       if (p.provider === 'edge' || p.provider === 'gptsovits' || p.provider === 'browser') out.provider = p.provider
+      if (typeof p.gptsovitsDir === 'string' && p.gptsovitsDir.length <= 300) out.gptsovitsDir = p.gptsovitsDir
       if (typeof p.edgeVoice === 'string' && p.edgeVoice.length <= 100) out.edgeVoice = p.edgeVoice
       if (typeof p.edgeRate === 'string' && p.edgeRate.length <= 20) out.edgeRate = p.edgeRate
       if (typeof p.edgePitch === 'string' && p.edgePitch.length <= 20) out.edgePitch = p.edgePitch
@@ -1488,8 +1490,12 @@ return {
       return { ok: true }
     }))
 
-    // ---------------- GPT-SoVITS 部署管理（统一位置 %DSH_HOME%\atri\gptsovits） ----------------
-    const GPT_SOVITS_DIR = DATA_DIR + '/gptsovits'
+    // ---------------- GPT-SoVITS 部署管理（位置可配置，默认 %DSH_HOME%\atri\gptsovits） ----------------
+    function gptSovitsDir() {
+      return (typeof config.gptsovitsDir === 'string' && config.gptsovitsDir.length > 0)
+        ? config.gptsovitsDir.replace(/[\\/]+$/, '')
+        : DATA_DIR + '/gptsovits'
+    }
     let deployStartedAt = 0
     let clearStartedAt = 0
     const DEPLOY_PY = ROOT + '/tools/deploy-gptsovits.ps1'
@@ -1530,8 +1536,10 @@ return {
     }
 
     async function gptStatusInternal() {
-      const dirOk = await hasDir(GPT_SOVITS_DIR)
-      const weightsOk = dirOk && (await hasAnyFile(GPT_SOVITS_DIR + '/GPT_weights', '.pth')) && (await hasAnyFile(GPT_SOVITS_DIR + '/SoVITS_weights', '.ckpt'))
+      const dir = gptSovitsDir()
+      const dirOk = await hasDir(dir)
+      const weightsOk = dirOk && (await hasAnyFile(dir + '/GPT_weights', '.pth')) && (await hasAnyFile(dir + '/SoVITS_weights', '.ckpt'))
+      const refsOk = await hasAnyFile(REFS_DIR, '.wav')
       let apiUp = false
       if (config.gptsovitsUrl) {
         try {
@@ -1546,11 +1554,12 @@ return {
       return {
         dirOk,
         weightsOk,
+        refsOk,
         apiUp,
         pythonOk,
         deploying: deployStartedAt > clearStartedAt && Date.now() - deployStartedAt < 1800000,
         clearing: clearStartedAt > deployStartedAt && Date.now() - clearStartedAt < 300000,
-        dir: GPT_SOVITS_DIR,
+        dir,
       }
     }
 
@@ -1561,7 +1570,7 @@ return {
     ctx.effect(() => harness.handle('deployGptSoVITS', async () => {
       try {
         deployStartedAt = Date.now()
-        runPowershell(['-Action', 'Deploy']).catch((e) => console.error('[atri] deploy:', e && e.message ? e.message : e))
+        runPowershell(['-Action', 'Deploy', '-InstallDir', gptSovitsDir()]).catch((e) => console.error('[atri] deploy:', e && e.message ? e.message : e))
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
@@ -1571,7 +1580,22 @@ return {
     ctx.effect(() => harness.handle('clearGptSoVITS', async () => {
       try {
         clearStartedAt = Date.now()
-        runPowershell(['-Action', 'Clear']).catch((e) => console.error('[atri] clear:', e && e.message ? e.message : e))
+        runPowershell(['-Action', 'Clear', '-InstallDir', gptSovitsDir()]).catch((e) => console.error('[atri] clear:', e && e.message ? e.message : e))
+        return { ok: true }
+      } catch (e) {
+        return { ok: false, error: e && e.message ? e.message : String(e) }
+      }
+    }))
+
+    // 导入权重：把用户指定的模型文件夹（pth/ckpt/wav）复制到部署位置与 refs
+    ctx.effect(() => harness.handle('importGptWeights', async (args) => {
+      const modelDir = args && typeof args.path === 'string' ? args.path.trim() : ''
+      if (!modelDir) return { ok: false, error: '请填写权重文件夹路径' }
+      try {
+        const ok1 = await hasAnyFile(modelDir, '.pth')
+        const ok2 = await hasAnyFile(modelDir, '.ckpt')
+        if (!ok1 || !ok2) return { ok: false, error: '该文件夹缺少权重文件（需要 *.pth 与 *.ckpt）' }
+        await runPowershell(['-Action', 'ImportWeights', '-InstallDir', gptSovitsDir(), '-ModelDir', modelDir])
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }

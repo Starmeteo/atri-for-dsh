@@ -27,7 +27,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// atri-for-dsh/package/client.mjs
+// package/client.mjs
 var client_exports = {};
 __export(client_exports, {
   apply: () => apply,
@@ -58,7 +58,7 @@ function apply(ctx) {
     };
   }
   const removeCss = domCss(
-    ".atri-col{display:flex;flex-direction:column;height:100%;min-height:440px;width:100%;background:var(--dsw-alias-bg-base,transparent);border-left:1px solid var(--dsw-alias-border-l1,transparent);overflow:hidden;}.atri-frame{flex:1;min-height:300px;width:100%;border:0;display:block;background:transparent;}.atri-footer{padding:4px 10px;font-size:10px;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1);flex:none;}.atri-settings-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 4px;border-bottom:1px solid var(--dsw-alias-border-l1);}.atri-settings-label{font-weight:600;color:var(--dsw-alias-label-primary);}.atri-settings-desc{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:2px;}.atri-settings select,.atri-settings input{border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:4px 8px;background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary);}.atri-settings select:focus,.atri-settings input:focus{outline:none;border-color:var(--dsw-alias-brand-primary);}.atri-input{flex:1;min-width:0;}.atri-sb-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;padding:6px 10px;border-radius:6px;display:flex;align-items:center;gap:6px;}.atri-sb-btn:hover{background:var(--dsw-alias-bg-layer-2);}.atri-group-title{margin-top:18px;margin-bottom:4px;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--dsw-alias-brand-primary);text-transform:uppercase;}.atri-status-text{font-size:12px;color:var(--dsw-alias-label-secondary);}.atri-card{margin:14px 0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);}.atri-card-title{font-weight:700;font-size:13px;color:var(--dsw-alias-label-primary);margin-bottom:6px;}.atri-card-desc{font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.6;margin-bottom:8px;}.atri-card-status{font-size:12px;color:var(--dsw-alias-state-warn-primary);margin-bottom:10px;}.atri-card-actions{display:flex;gap:8px;}.atri-btn-danger{border-color:var(--dsw-alias-state-error-primary)!important;color:var(--dsw-alias-state-error-primary)!important;}.atri-settings-btn:disabled{opacity:.5;cursor:not-allowed;}.atri-tabs{display:flex;gap:2px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:14px;flex-wrap:wrap;}.atri-tab{padding:7px 14px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12.5px;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;}.atri-tab:hover{background:var(--dsw-alias-bg-layer-2);}.atri-tab.active{color:var(--dsw-alias-brand-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600;}"
+    ".atri-col{display:flex;flex-direction:column;height:100%;min-height:440px;width:100%;background:var(--dsw-alias-bg-base,transparent);border-left:1px solid var(--dsw-alias-border-l1,transparent);overflow:hidden;}.atri-frame{flex:1;min-height:300px;width:100%;border:0;display:block;background:transparent;}.atri-footer{padding:4px 10px;font-size:10px;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1);flex:none;}.atri-settings-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 4px;border-bottom:1px solid var(--dsw-alias-border-l1);}.atri-settings-label{font-weight:600;color:var(--dsw-alias-label-primary);}.atri-settings-desc{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:2px;}.atri-settings select,.atri-settings input{border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:4px 8px;background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary);}.atri-settings select:focus,.atri-settings input:focus{outline:none;border-color:var(--dsw-alias-brand-primary);}.atri-input{flex:1;min-width:0;}.atri-sb-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;padding:6px 10px;border-radius:6px;display:flex;align-items:center;gap:6px;}.atri-sb-btn:hover{background:var(--dsw-alias-bg-layer-2);}.atri-group-title{margin-top:18px;margin-bottom:4px;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--dsw-alias-brand-primary);text-transform:uppercase;}.atri-status-text{font-size:12px;color:var(--dsw-alias-label-secondary);}.atri-card{margin:14px 0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);}.atri-card-title{font-weight:700;font-size:13px;color:var(--dsw-alias-label-primary);margin-bottom:6px;}.atri-card-desc{font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.6;margin-bottom:8px;}.atri-card-status{font-size:12px;color:var(--dsw-alias-state-warn-primary);margin-bottom:10px;}.atri-card-warn{color:var(--dsw-alias-state-error-primary);margin-top:-6px;}.atri-row-label{font-size:12px;color:var(--dsw-alias-label-primary);white-space:nowrap;min-width:56px;}.atri-card-actions{display:flex;gap:8px;}.atri-btn-danger{border-color:var(--dsw-alias-state-error-primary)!important;color:var(--dsw-alias-state-error-primary)!important;}.atri-settings-btn:disabled{opacity:.5;cursor:not-allowed;}.atri-tabs{display:flex;gap:2px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:14px;flex-wrap:wrap;}.atri-tab{padding:7px 14px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12.5px;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;}.atri-tab:hover{background:var(--dsw-alias-bg-layer-2);}.atri-tab.active{color:var(--dsw-alias-brand-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600;}"
   );
   ctx.effect(() => removeCss);
   function createStore(initial) {
@@ -87,13 +87,13 @@ function apply(ctx) {
   }
   const configStore = createStore(null);
   const statusStore = createStore({ tts: "", queue: 0, cache: 0, error: "", pendingClose: null });
-  const gptStore = createStore({ dirOk: false, weightsOk: false, apiUp: false, pythonOk: false, deploying: false, clearing: false, dir: "", error: "" });
+  const gptStore = createStore({ dirOk: false, weightsOk: false, refsOk: false, apiUp: false, pythonOk: false, deploying: false, clearing: false, dir: "", error: "" });
   async function refreshGptStatus() {
     try {
       const r = await hostLocal.call("gptStatus", {});
       if (r && typeof r === "object") {
         const cur = gptStore.get();
-        const next = { dirOk: !!r.dirOk, weightsOk: !!r.weightsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || "", error: r.error || "" };
+        const next = { dirOk: !!r.dirOk, weightsOk: !!r.weightsOk, refsOk: !!r.refsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || "", error: r.error || "" };
         const json = JSON.stringify(next);
         if (json !== JSON.stringify(cur)) gptStore.set(next);
       }
@@ -333,24 +333,60 @@ function apply(ctx) {
   function GptCard() {
     const gpt = useStore(gptStore);
     const busy = gpt.deploying || gpt.clearing;
+    const [dirInput, setDirInput] = import_react.default.useState("");
+    const [importPath, setImportPath] = import_react.default.useState("");
+    const [importMsg, setImportMsg] = import_react.default.useState("");
+    const [importing, setImporting] = import_react.default.useState(false);
+    const dirShown = dirInput.length > 0 ? dirInput : gpt.dir || "%DSH_HOME%\\atri\\gptsovits";
     let statusLine = "";
+    let warnLine = "";
     if (gpt.deploying) statusLine = "\u23F3 \u6B63\u5728\u90E8\u7F72\uFF08clone + \u4F9D\u8D56 + \u6743\u91CD + \u542F\u52A8\uFF0C\u53EF\u80FD\u9700\u8981 20~60 \u5206\u949F\uFF0C\u53EF\u5728\u8BBE\u7F6E\u9875\u505C\u7559\u7B49\u5F85\uFF09\u2026";
     else if (gpt.clearing) statusLine = "\u{1F9F9} \u6B63\u5728\u6E05\u9664\u90E8\u7F72\u2026";
     else if (gpt.apiUp) statusLine = "\u2705 API \u8FD0\u884C\u4E2D\uFF08" + gpt.dir + "\uFF09";
     else if (gpt.dirOk && gpt.weightsOk) statusLine = "\u{1F4E6} \u5DF2\u90E8\u7F72\u4F46 API \u672A\u542F\u52A8\uFF08\u4F9D\u8D56\u53EF\u80FD\u672A\u88C5\u5B8C\uFF0C\u53EF\u5C1D\u8BD5\u91CD\u65B0\u90E8\u7F72\uFF09";
     else if (gpt.dirOk) statusLine = "\u{1F4E6} \u5DF2\u4E0B\u8F7D\u4ED3\u5E93\uFF0C\u6743\u91CD/\u4F9D\u8D56\u672A\u5C31\u7EEA";
     else statusLine = "\u672A\u90E8\u7F72\uFF08\u9700\u8981 git + Python + \u7F51\u7EDC\uFF0C\u4E0B\u8F7D\u7EA6 2GB\uFF09";
+    if (!gpt.deploying && !gpt.clearing) {
+      if (!gpt.weightsOk) warnLine = "\u26A0 \u7F3A\u5C11\u6743\u91CD\uFF08*.pth / *.ckpt\uFF09";
+      if (!gpt.refsOk) warnLine += (warnLine ? "\uFF1B" : "\u26A0 ") + "\u7F3A\u5C11\u53C2\u8003\u97F3\u9891\uFF08refs \u65E0 wav\uFF0C\u65E0\u6CD5\u5408\u6210\uFF09";
+    }
     const btn = (label, onClick, danger) => import_react.default.createElement("button", {
       className: "atri-settings-btn" + (danger ? " atri-btn-danger" : ""),
       disabled: busy,
       onClick
     }, label);
+    const saveDir = () => {
+      patchConfig({ gptsovitsDir: dirInput.trim() });
+      setDirInput("");
+      refreshGptStatus();
+    };
+    const doImport = async () => {
+      const path = importPath.trim();
+      if (!path) {
+        setImportMsg("\u26A0 \u8BF7\u5148\u586B\u5199\u6743\u91CD\u6587\u4EF6\u5939\u8DEF\u5F84");
+        return;
+      }
+      setImporting(true);
+      setImportMsg("\u23F3 \u6B63\u5728\u5BFC\u5165\u5E76\u91CD\u542F API\u2026");
+      try {
+        const r = await hostLocal.call("importGptWeights", { path });
+        if (r && r.ok) {
+          setImportMsg("\u2705 \u5BFC\u5165\u6210\u529F\uFF0CAPI \u91CD\u542F\u4E2D\uFF08\u9996\u6B21\u52A0\u8F7D\u6A21\u578B\u8F83\u6162\uFF09");
+          setImportPath("");
+        } else setImportMsg("\u26A0 " + (r && r.error ? r.error : "\u5BFC\u5165\u5931\u8D25"));
+      } catch (e) {
+        setImportMsg("\u26A0 " + String(e && e.message ? e.message : e));
+      }
+      setImporting(false);
+      refreshGptStatus();
+    };
     return import_react.default.createElement(
       "div",
       { className: "atri-card" },
       import_react.default.createElement("div", { className: "atri-card-title" }, "\u4E9A\u6258\u8389\u539F\u58F0\uFF08GPT-SoVITS\uFF09"),
-      import_react.default.createElement("div", { className: "atri-card-desc" }, "\u8BAD\u7EC3\u81EA\u6E38\u620F\u539F\u58F0\u7684\u4E13\u5C5E\u97F3\u8272\u3002\u4E00\u952E\u90E8\u7F72\u5230\u7EDF\u4E00\u4F4D\u7F6E\uFF1A" + (gpt.dir || "%DSH_HOME%\\atri\\gptsovits") + "\uFF0C\u90E8\u7F72\u5B8C\u6210\u540E\u5728\u4E0B\u65B9\u628A TTS \u901A\u9053\u5207\u5230 GPT-SoVITS \u5373\u53EF\u542F\u7528\uFF1B\u60F3\u91CA\u653E\u7A7A\u95F4\u53EF\u968F\u65F6\u6E05\u9664\u3002"),
+      import_react.default.createElement("div", { className: "atri-card-desc" }, "\u8BAD\u7EC3\u81EA\u6E38\u620F\u539F\u58F0\u7684\u4E13\u5C5E\u97F3\u8272\u3002\u4E00\u952E\u90E8\u7F72\u5230\u4E0B\u65B9\u8BBE\u7F6E\u7684\u76EE\u5F55\uFF0C\u90E8\u7F72\u5B8C\u6210\u540E\u5BFC\u5165\u6743\u91CD\u5E76\u5207\u6362 TTS \u901A\u9053\u5373\u53EF\u542F\u7528\uFF1B\u60F3\u91CA\u653E\u7A7A\u95F4\u53EF\u968F\u65F6\u6E05\u9664\u3002"),
       import_react.default.createElement("div", { className: "atri-card-status" }, statusLine),
+      warnLine ? import_react.default.createElement("div", { className: "atri-card-status atri-card-warn" }, warnLine) : null,
       import_react.default.createElement(
         "div",
         { className: "atri-card-actions" },
@@ -362,6 +398,44 @@ function apply(ctx) {
           hostLocal.call("clearGptSoVITS", {}).catch(() => {
           });
         }, true)
+      ),
+      import_react.default.createElement(
+        "div",
+        { className: "atri-settings-row", style: { marginTop: "10px" } },
+        import_react.default.createElement("span", { className: "atri-row-label" }, "\u90E8\u7F72\u4F4D\u7F6E"),
+        import_react.default.createElement("input", {
+          className: "atri-input",
+          type: "text",
+          value: dirShown,
+          placeholder: "%DSH_HOME%\\atri\\gptsovits",
+          onChange: (e) => setDirInput(e.target.value)
+        }),
+        import_react.default.createElement("button", {
+          className: "atri-settings-btn",
+          onClick: saveDir
+        }, "\u4FDD\u5B58\u4F4D\u7F6E")
+      ),
+      import_react.default.createElement(
+        "div",
+        { className: "atri-settings-row", style: { marginTop: "10px" } },
+        import_react.default.createElement("span", { className: "atri-row-label" }, "\u5BFC\u5165\u6743\u91CD"),
+        import_react.default.createElement("input", {
+          className: "atri-input",
+          type: "text",
+          value: importPath,
+          placeholder: "D:\\ATRI_GPT-SoVITS\uFF08\u542B *.pth\u3001*.ckpt\u3001\u53C2\u8003 wav \u7684\u6587\u4EF6\u5939\uFF09",
+          onChange: (e) => setImportPath(e.target.value)
+        }),
+        import_react.default.createElement("button", {
+          className: "atri-settings-btn",
+          disabled: importing,
+          onClick: doImport
+        }, importing ? "\u5BFC\u5165\u4E2D\u2026" : "\u5BFC\u5165")
+      ),
+      import_react.default.createElement(
+        "div",
+        { className: "atri-card-desc", style: { marginTop: "6px" } },
+        "\u6743\u91CD\u9700\u81EA\u884C\u83B7\u53D6\uFF1A" + (importMsg || "\u4ECE HuggingFace\uFF082DIPW/ATRI_GPT-SoVITS\uFF09\u6216\u4F60\u5DF2\u6709\u7684 ATRI_GPT-SoVITS \u538B\u7F29\u5305\u89E3\u538B\u51FA\u6587\u4EF6\u5939\uFF0C\u91CC\u9762\u5E94\u5305\u542B atri_e25_s5250.pth\u3001atri-e10.ckpt \u4E0E\u53C2\u8003\u97F3\u9891 wav\uFF1B\u5BFC\u5165\u540E\u4F1A\u81EA\u52A8\u590D\u5236\u5230\u90E8\u7F72\u76EE\u5F55\u5E76\u91CD\u542F API\u3002")
       )
     );
   }

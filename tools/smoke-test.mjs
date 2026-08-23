@@ -168,7 +168,7 @@ for (const e of expected) {
 }
 
 console.log('[5] RPC 注册 (' + Object.keys(handlers).length + ' 个)')
-for (const e of ['getStatus', 'setConfig', 'testChat', 'testTts', 'say', 'clear', 'testGreet', 'ackClose', 'clientReport', 'gptStatus', 'deployGptSoVITS', 'clearGptSoVITS']) {
+for (const e of ['getStatus', 'setConfig', 'testChat', 'testTts', 'say', 'clear', 'testGreet', 'ackClose', 'clientReport', 'gptStatus', 'deployGptSoVITS', 'clearGptSoVITS', 'importGptWeights']) {
   if (typeof handlers[e] === 'function') pass('RPC ' + e)
   else fail('RPC 缺失 ' + e)
 }

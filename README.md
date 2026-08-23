@@ -63,13 +63,17 @@ cd atri-for-dsh
 | 通道 | 需要什么 | 效果 |
 | --- | --- | --- |
 | **Edge TTS（默认）** | Python 3.9+ + `edge-tts`（安装器自动装） | 微软云端日语（Nanami 等 5 声线），开箱即用 |
-| **GPT-SoVITS** | 设置页「亚托莉原声」卡片**一键部署**（需 git + Python + 网络，约 2GB / 20~60 分钟） | 亚托莉专属音色；可随时「清除」释放空间 |
+| **GPT-SoVITS** | 设置页「亚托莉原声」卡片**一键部署 + 导入权重**（需 git + Python + 网络，约 2GB / 20~60 分钟） | 亚托莉专属音色；可随时「清除」释放空间 |
 | 浏览器日语语音 | 系统日语语音包（Windows：设置 → 语言 → 日本語 → 下载语音） | 无需 Python |
 
-> **权重说明（重要）**：ATRI 权重（`atri_e25_s5250.pth` + `atri-e10.ckpt`）与参考音频（wav）为粉丝训练/提取素材，**不随插件分发**（版权与体积原因），请自行获取（如 [HuggingFace: 2DIPW/ATRI_GPT-SoVITS](https://huggingface.co/2DIPW/ATRI_GPT-SoVITS)，含权重和参考音频）。部署前把整个模型文件夹放到以下任一位置，部署时会被自动识别，**权重与参考音频会自动复制到 `%DSH_HOME%\atri\` 下**：
-> - 项目源码目录旁的 `ATRI_GPT-SoVITS\`（clone 源码时）
-> - `%DSH_HOME%\atri\refs\`
-> - 或设置环境变量 `ATRI_MODEL_DIR` 指向模型文件夹
+> **权重说明（重要）**：ATRI 权重（`atri_e25_s5250.pth` + `atri-e10.ckpt`）与参考音频（wav）为粉丝训练/提取素材，**不随插件分发**（版权与体积原因），请自行获取（如 [HuggingFace: 2DIPW/ATRI_GPT-SoVITS](https://huggingface.co/2DIPW/ATRI_GPT-SoVITS)，含权重和参考音频）。
+
+**部署与导入流程（设置页「亚托莉原声」卡片）：**
+1. **部署**：点「一键部署」自动 clone 官方仓库 + 装依赖 + 启动 API（约 2GB / 20~60 分钟）。部署位置默认 `%DSH_HOME%\atri\gptsovits\`，可在卡片「部署位置」输入框改成任意目录并「保存位置」；
+2. **导入权重**：把下载解压出的模型文件夹（含 `atri_e25_s5250.pth`、`atri-e10.ckpt` 与参考音频 wav）路径填到「导入权重」输入框，点「导入」——权重会自动复制到部署目录的 `GPT_weights\` / `SoVITS_weights\`，参考音频复制到 `%DSH_HOME%\atri\refs\`，随后自动重启 API；
+3. **启用**：在「语音合成」页把 TTS 通道切到 **GPT-SoVITS**，即可听到亚托莉原声。
+
+> 部署时若权重已放在以下任一位置也会被自动识别（无需手动导入）：项目源码目录旁的 `ATRI_GPT-SoVITS\`、`%DSH_HOME%\atri\refs\`、或环境变量 `ATRI_MODEL_DIR` 指向的文件夹。
 
 部署 GPT-SoVITS 详见 [docs/gptsovits-setup.md](docs/gptsovits-setup.md)。
 

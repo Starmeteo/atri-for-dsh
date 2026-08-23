@@ -66,7 +66,12 @@ cd atri-for-dsh
 | **GPT-SoVITS** | 设置页「亚托莉原声」卡片**一键部署**（需 git + Python + 网络，约 2GB / 20~60 分钟） | 亚托莉专属音色；可随时「清除」释放空间 |
 | 浏览器日语语音 | 系统日语语音包（Windows：设置 → 语言 → 日本語 → 下载语音） | 无需 Python |
 
-部署 GPT-SoVITS 前，请确保本机可找到 ATRI 权重（`atri_e25_s5250.pth` / `atri-e10.ckpt`，放在 `D:\ATRI-for-dsh\ATRI_GPT-SoVITS` 或 `%DSH_HOME%\atri\refs` 下即可自动识别）。详见 [docs/gptsovits-setup.md](docs/gptsovits-setup.md)。
+> **权重说明（重要）**：ATRI 权重（`atri_e25_s5250.pth` + `atri-e10.ckpt`）为粉丝训练模型，**不随插件分发**，请自行获取（如 [HuggingFace: 2DIPW/ATRI_GPT-SoVITS](https://huggingface.co/2DIPW/ATRI_GPT-SoVITS)）。部署前把两个权重文件放到以下任一位置即可被自动识别：
+> - 项目源码目录旁的 `ATRI_GPT-SoVITS\`（clone 源码时）
+> - `%DSH_HOME%\atri\refs\`
+> - 或设置环境变量 `ATRI_MODEL_DIR` 指向权重所在目录
+
+部署 GPT-SoVITS 详见 [docs/gptsovits-setup.md](docs/gptsovits-setup.md)。
 
 ## 🎨 自定义背景
 

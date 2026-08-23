@@ -46,9 +46,10 @@ if ($Action -eq 'Status') {
 
 # ---------- Deploy ----------
 if (-not $ModelDir) {
-  # 探测模型权重目录：工作区 ATRI_GPT-SoVITS / 数据目录 refs
-  foreach ($c in @('D:\ATRI-for-dsh\ATRI_GPT-SoVITS', (Join-Path $dshHome 'atri\refs'))) {
-    if (Test-Path (Join-Path $c '*.pth')) { $ModelDir = $c; break }
+  # 探测模型权重目录：默认的 ATRI_GPT-SoVITS 目录 / 数据目录 refs / 环境变量 ATRI_MODEL_DIR
+  if ($env:ATRI_MODEL_DIR -and (Test-Path (Join-Path $env:ATRI_MODEL_DIR '*.pth'))) { $ModelDir = $env:ATRI_MODEL_DIR }
+  foreach ($c in @('D:\ATRI-for-dsh\ATRI_GPT-SoVITS', (Join-Path $dshHome 'atri\refs'), (Join-Path $PSScriptRoot '..\ATRI_GPT-SoVITS'))) {
+    if (-not $ModelDir -and (Test-Path (Join-Path $c '*.pth')) -and (Test-Path (Join-Path $c '*.ckpt'))) { $ModelDir = $c; break }
   }
 }
 

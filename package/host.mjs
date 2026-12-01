@@ -233,6 +233,8 @@ export function apply(ctx) {
     let chatSeq = 0
     const chatStreams = new Map()
     let memory = { facts: [], history: [], summary: '', lastGreetAt: 0, greetCount: 0 }
+    let compactingHistory = false
+    let memorySave = Promise.resolve()
     const ttsCache = new Map()
     const ttsOrder = []
     const ttsInflight = new Map()
@@ -569,7 +571,7 @@ export function apply(ctx) {
     }
 
     function scheduleSaveMemory() {
-      saveMemoryNow().catch((e) => console.error('[atri] 保存记忆失败:', e && e.message ? e.message : e))
+      memorySave = memorySave.then(saveMemoryNow)
     }
 
     async function saveMemoryNow() {
@@ -802,6 +804,7 @@ export function apply(ctx) {
       const emo = EMOTIONS.indexOf(emotion) >= 0 ? emotion : 'neutral'
       const cnText = (typeof cn === 'string' && cn.length > 0) ? cn : jp
       memory.history.push({ role: 'assistant', jp, cn: cnText, emotion: emo, announce: true, t: now })
+      scheduleSaveMemory()
       if (memory.history.length > 60) maybeCompactHistory()
       if (config.voiceOn !== true) return
       if (now - lastAnnounceAt < 8000) return
@@ -1050,27 +1053,27 @@ export function apply(ctx) {
     }
 
     async function maybeCompactHistory() {
-      if (memory.history.length <= 60) return
-      const keep = memory.history.slice(-30)
-      const old = memory.history.slice(0, memory.history.length - 30)
-      memory.history = keep
-      if (old.length < 8) {
-        scheduleSaveMemory()
-        return
-      }
+      if (compactingHistory || memory.history.length <= 60) return
+      compactingHistory = true
+      const history = memory.history
       try {
-        const lines = old.map((m) => (m.role === 'user' ? '先輩: ' + m.content : 'アトリ: ' + (m.cn || m.jp))).join('\n')
         const system = '以下は古い会話ログです。重要な出来事、先輩の好み、約束、進行中タスクだけを簡潔に要約してください。無関係な雑談や挨拶は含めない。3〜6行以内で。'
-        const raw = await aiComplete(system, [{ role: 'user', content: lines }], 300)
-        const summary = String(raw || '').trim()
-        if (summary.length > 10) {
-          memory.summary = ((memory.summary || '') + '\n' + summary).trim()
-          if (memory.summary.length > 2000) memory.summary = memory.summary.slice(-2000)
+        while (history.length > 60) {
+          // 每次只总结一小段，模型恢复后也能处理积压的历史。
+          const count = Math.min(history.length - 30, 32)
+          const lines = history.slice(0, count).map((m) => (m.role === 'user' ? '先輩: ' + m.content : 'アトリ: ' + (m.cn || m.jp))).join('\n')
+          const raw = await aiComplete(system, [{ role: 'user', content: lines }], 300)
+          const summary = String(raw || '').trim()
+          if (summary.length <= 10 || memory.history !== history) return
+          memory.summary = ((memory.summary || '') + '\n' + summary).trim().slice(-2000)
+          history.splice(0, count)
+          scheduleSaveMemory()
         }
       } catch (e) {
         console.error('[atri] 历史压缩失败:', e && e.message ? e.message : e)
+      } finally {
+        compactingHistory = false
       }
-      scheduleSaveMemory()
     }
 
     // ---------------- 主动搭话 ----------------

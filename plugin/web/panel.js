@@ -432,7 +432,7 @@
       return resp.json()
     }).then(function (data) {
       if (data && typeof data === 'object') {
-        cursor = Number(data.cursor) || cursor
+        if (Number.isSafeInteger(data.cursor) && data.cursor >= 0) cursor = data.cursor
         if (data.config && typeof data.config === 'object') {
           var prevProvider = cfg.provider
           cfg = Object.assign(cfg, data.config)

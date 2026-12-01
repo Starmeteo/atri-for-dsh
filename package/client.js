@@ -101,7 +101,7 @@ function apply(ctx) {
       const r = await hostLocal.call("gptStatus", {});
       if (r && typeof r === "object") {
         const cur = gptStore.get();
-        const next = { dirOk: !!r.dirOk, weightsOk: !!r.weightsOk, refsOk: !!r.refsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || "", error: r.error || "" };
+        const next = { dirOk: !!r.dirOk, managed: !!r.managed, weightsOk: !!r.weightsOk, refsOk: !!r.refsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || "", error: r.error || "" };
         const json = JSON.stringify(next);
         if (json !== JSON.stringify(cur)) gptStore.set(next);
       }
@@ -342,6 +342,9 @@ function apply(ctx) {
     const [importPath, setImportPath] = import_react.default.useState("");
     const [importMsg, setImportMsg] = import_react.default.useState("");
     const [importing, setImporting] = import_react.default.useState(false);
+    const [confirmDir, setConfirmDir] = import_react.default.useState("");
+    const [clearMessage, setClearMessage] = import_react.default.useState("");
+    const [clearPending, setClearPending] = import_react.default.useState(false);
     const dirShown = dirInput.length > 0 ? dirInput : gpt.dir || "%DSH_HOME%\\atri\\gptsovits";
     let statusLine = "";
     let warnLine = "";
@@ -360,8 +363,24 @@ function apply(ctx) {
       disabled: busy,
       onClick
     }, label);
-    const saveDir = () => {
-      patchConfig({ gptsovitsDir: dirInput.trim() });
+    const clearDeployment = async () => {
+      if (!confirmDir || confirmDir !== gpt.dir) return;
+      setClearPending(true);
+      try {
+        const r = await hostLocal.call("clearGptSoVITS", { confirmedDir: confirmDir });
+        setClearMessage(r && r.ok ? "\u90E8\u7F72\u5DF2\u6E05\u9664" : r && r.error || "\u6E05\u9664\u5931\u8D25");
+      } catch (e) {
+        setClearMessage(String(e && e.message ? e.message : e));
+      } finally {
+        setClearPending(false);
+        setConfirmDir("");
+        refreshGptStatus();
+      }
+    };
+    const saveDir = async () => {
+      setConfirmDir("");
+      setClearMessage("");
+      await patchConfig({ gptsovitsDir: dirInput.trim() });
       setDirInput("");
       refreshGptStatus();
     };
@@ -399,11 +418,20 @@ function apply(ctx) {
           hostLocal.call("deployGptSoVITS", {}).catch(() => {
           });
         }),
-        btn(gpt.clearing ? "\u6E05\u9664\u4E2D\u2026" : "\u6E05\u9664", () => {
-          hostLocal.call("clearGptSoVITS", {}).catch(() => {
-          });
+        gpt.managed && !clearPending && btn("\u6E05\u9664", () => {
+          setClearMessage("");
+          setConfirmDir(gpt.dir);
         }, true)
       ),
+      !gpt.managed && gpt.dirOk && import_react.default.createElement("div", { className: "atri-card-desc" }, "\u6B64\u76EE\u5F55\u6CA1\u6709\u63D2\u4EF6\u90E8\u7F72\u6807\u8BB0\u3002\u65E7\u7248\u6216\u624B\u52A8\u90E8\u7F72\u8BF7\u624B\u52A8\u6E05\u7406\u3002"),
+      confirmDir && confirmDir === gpt.dir && import_react.default.createElement(
+        "div",
+        { className: "atri-card-status" },
+        import_react.default.createElement("p", null, "\u5C06\u6C38\u4E45\u5220\u9664\u6B64\u76EE\u5F55\u53CA\u5176\u4E2D\u7684\u6240\u6709\u6587\u4EF6\uFF1A" + confirmDir),
+        clearPending ? "\u6E05\u9664\u4E2D\u2026" : btn("\u786E\u8BA4\u5220\u9664", clearDeployment, true),
+        !clearPending && btn("\u53D6\u6D88", () => setConfirmDir(""))
+      ),
+      clearMessage && import_react.default.createElement("div", { className: "atri-card-status" }, clearMessage),
       import_react.default.createElement(
         "div",
         { className: "atri-settings-row", style: { marginTop: "10px" } },

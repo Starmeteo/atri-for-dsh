@@ -25,14 +25,60 @@ $dshHome = $env:DSH_HOME
 if (-not $dshHome) { $dshHome = Join-Path $env:USERPROFILE '.dsh' }
 if (-not $InstallDir) { $InstallDir = Join-Path $dshHome 'atri\gptsovits' }
 
+# 只有本安装器新克隆的目录才写入归属标记。旧版和手动部署仍可复用。
+function Get-DeploymentPath([string]$Path) {
+  if ($Path -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^?.\\][^\\]*\\[^\\]+)') {
+    throw '部署位置必须是本地盘或网络共享上的绝对路径。'
+  }
+  $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+  if ($full -eq [IO.Path]::GetPathRoot($full + '\').TrimEnd('\')) {
+    throw '不能使用磁盘或共享根目录作为部署目录。'
+  }
+  return $full
+}
+
+function Assert-NoLinkedAncestor([string]$Directory) {
+  $item = [IO.DirectoryInfo]::new($Directory)
+  while ($null -ne $item) {
+    if ($item.Exists -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "部署目录路径中包含链接，已停止：$($item.FullName)"
+    }
+    $item = $item.Parent
+  }
+}
+
+function Assert-NoLinkedContents([IO.DirectoryInfo]$Directory) {
+  foreach ($entry in $Directory.EnumerateFileSystemInfos()) {
+    if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      throw "部署目录中包含链接，请手动检查：$($entry.FullName)"
+    }
+    if ($entry -is [IO.DirectoryInfo]) { Assert-NoLinkedContents $entry }
+  }
+}
+
+$InstallDir = Get-DeploymentPath $InstallDir
+$ownershipFile = [IO.Path]::Combine($InstallDir, '.atri-deployment-v1')
+$ownershipText = "atri-for-dsh`n$InstallDir"
+
 # ---------- Clear ----------
 if ($Action -eq 'Clear') {
-  if (Test-Path $InstallDir) {
-    Remove-Item $InstallDir -Recurse -Force
-    Write-Ok "已清除 GPT-SoVITS 部署：$InstallDir"
-  } else {
-    Write-Ok '没有可清除的部署（目录不存在）'
+  if (-not [IO.Directory]::Exists($InstallDir)) { Write-Ok '没有可清除的部署'; exit 0 }
+  Assert-NoLinkedAncestor $InstallDir
+  foreach ($protected in @($env:USERPROFILE, (Join-Path $dshHome 'atri'), $PSScriptRoot)) {
+    if ($protected -and ([IO.Path]::GetFullPath($protected).TrimEnd('\') + '\').StartsWith(
+        $InstallDir + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      throw "不能清除用户、插件或运行数据的上级目录：$InstallDir"
+    }
   }
+  if (-not [IO.File]::Exists($ownershipFile) -or
+      ([IO.File]::GetAttributes($ownershipFile) -band [IO.FileAttributes]::ReparsePoint) -or
+      ([IO.FileInfo]::new($ownershipFile)).Length -gt 4096 -or
+      [IO.File]::ReadAllText($ownershipFile) -ne $ownershipText) {
+    throw "无法验证部署归属。旧版或手动部署请手动清理：$InstallDir"
+  }
+  Assert-NoLinkedContents ([IO.DirectoryInfo]::new($InstallDir))
+  Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction Stop
+  Write-Ok "已清除 GPT-SoVITS 部署：$InstallDir"
   exit 0
 }
 
@@ -131,13 +177,18 @@ if (-not $python) { Write-Warn '未检测到 python，无法自动部署。请�
 
 # 2) clone
 if (-not (Test-Path (Join-Path $InstallDir 'api_v2.py'))) {
-  New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+  Assert-NoLinkedAncestor $InstallDir
+  [void][IO.Directory]::CreateDirectory($InstallDir)
+  if ([IO.Directory]::GetFileSystemEntries($InstallDir).Length -gt 0) {
+    throw "新部署需要空文件夹，请选择专用目录：$InstallDir"
+  }
   Write-Info '克隆 GPT-SoVITS 仓库（约 300MB，视网络而定）…'
   git clone --depth 1 https://github.com/RVC-Boss/GPT-SoVITS.git $InstallDir 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $InstallDir 'api_v2.py'))) {
     Write-Warn 'clone 失败。请手动部署（docs/gptsovits-setup.md）或改用 Edge TTS。'
     exit 1
   }
+  [IO.File]::WriteAllText($ownershipFile, $ownershipText)
 } else {
   Write-Ok '仓库已存在，跳过 clone'
 }

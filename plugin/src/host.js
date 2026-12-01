@@ -1540,8 +1540,9 @@ return {
         ? config.gptsovitsDir.replace(/[\\/]+$/, '')
         : DATA_DIR + '/gptsovits'
     }
-    let deployStartedAt = 0
-    let clearStartedAt = 0
+    let deploying = false
+    let clearing = false
+    let importingWeights = false
     const DEPLOY_PY = ROOT + '/tools/deploy-gptsovits.ps1'
 
     async function runPowershell(args) {
@@ -1601,8 +1602,9 @@ return {
         refsOk,
         apiUp,
         pythonOk,
-        deploying: deployStartedAt > clearStartedAt && Date.now() - deployStartedAt < 1800000,
-        clearing: clearStartedAt > deployStartedAt && Date.now() - clearStartedAt < 300000,
+        deploying,
+        clearing,
+        managed: dirOk && await hasDir(dir + '/.atri-deployment-v1'),
         dir,
       }
     }
@@ -1613,21 +1615,30 @@ return {
 
     ctx.effect(() => harness.handle('deployGptSoVITS', async () => {
       try {
-        deployStartedAt = Date.now()
-        runPowershell(['-Action', 'Deploy', '-InstallDir', gptSovitsDir()]).catch((e) => console.error('[atri] deploy:', e && e.message ? e.message : e))
+        if (deploying || clearing || importingWeights) return { ok: false, error: '部署操作进行中' }
+        deploying = true
+        runPowershell(['-Action', 'Deploy', '-InstallDir', gptSovitsDir()])
+          .catch((e) => console.error('[atri] deploy:', e && e.message ? e.message : e))
+          .finally(() => { deploying = false })
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
       }
     }))
 
-    ctx.effect(() => harness.handle('clearGptSoVITS', async () => {
+    ctx.effect(() => harness.handle('clearGptSoVITS', async (args) => {
+      const dir = gptSovitsDir()
+      if (!args || args.confirmedDir !== dir) return { ok: false, error: '部署位置已变更，请重新确认' }
+      if (deploying || clearing || importingWeights) return { ok: false, error: '部署操作进行中' }
+      clearing = true
       try {
-        clearStartedAt = Date.now()
-        runPowershell(['-Action', 'Clear', '-InstallDir', gptSovitsDir()]).catch((e) => console.error('[atri] clear:', e && e.message ? e.message : e))
+        const result = await runPowershell(['-Action', 'Clear', '-InstallDir', dir])
+        if (result.exitCode !== 0) throw new Error('清除失败，请检查目录归属、链接和文件占用')
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
+      } finally {
+        clearing = false
       }
     }))
 
@@ -1635,6 +1646,8 @@ return {
     ctx.effect(() => harness.handle('importGptWeights', async (args) => {
       const modelDir = args && typeof args.path === 'string' ? args.path.trim() : ''
       if (!modelDir) return { ok: false, error: '请填写权重文件夹路径' }
+      if (deploying || clearing || importingWeights) return { ok: false, error: '部署操作进行中' }
+      importingWeights = true
       try {
         const ok1 = await hasAnyFile(modelDir, '.pth')
         const ok2 = await hasAnyFile(modelDir, '.ckpt')
@@ -1643,6 +1656,8 @@ return {
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
+      } finally {
+        importingWeights = false
       }
     }))
 

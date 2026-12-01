@@ -98,7 +98,7 @@ export function apply(ctx) {
         const r = await hostLocal.call('gptStatus', {})
         if (r && typeof r === 'object') {
           const cur = gptStore.get()
-          const next = { dirOk: !!r.dirOk, weightsOk: !!r.weightsOk, refsOk: !!r.refsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || '', error: r.error || '' }
+          const next = { dirOk: !!r.dirOk, managed: !!r.managed, weightsOk: !!r.weightsOk, refsOk: !!r.refsOk, apiUp: !!r.apiUp, pythonOk: !!r.pythonOk, deploying: !!r.deploying, clearing: !!r.clearing, dir: r.dir || '', error: r.error || '' }
           const json = JSON.stringify(next)
           if (json !== JSON.stringify(cur)) gptStore.set(next)
         }
@@ -301,6 +301,9 @@ export function apply(ctx) {
       const [importPath, setImportPath] = React.useState('')
       const [importMsg, setImportMsg] = React.useState('')
       const [importing, setImporting] = React.useState(false)
+      const [confirmDir, setConfirmDir] = React.useState('')
+      const [clearMessage, setClearMessage] = React.useState('')
+      const [clearPending, setClearPending] = React.useState(false)
       const dirShown = dirInput.length > 0 ? dirInput : (gpt.dir || '%DSH_HOME%\\atri\\gptsovits')
       let statusLine = ''
       let warnLine = ''
@@ -319,8 +322,24 @@ export function apply(ctx) {
         disabled: busy,
         onClick,
       }, label)
-      const saveDir = () => {
-        patchConfig({ gptsovitsDir: dirInput.trim() })
+      const clearDeployment = async () => {
+        if (!confirmDir || confirmDir !== gpt.dir) return
+        setClearPending(true)
+        try {
+          const r = await hostLocal.call('clearGptSoVITS', { confirmedDir: confirmDir })
+          setClearMessage(r && r.ok ? '部署已清除' : (r && r.error || '清除失败'))
+        } catch (e) {
+          setClearMessage(String(e && e.message ? e.message : e))
+        } finally {
+          setClearPending(false)
+          setConfirmDir('')
+          refreshGptStatus()
+        }
+      }
+      const saveDir = async () => {
+        setConfirmDir('')
+        setClearMessage('')
+        await patchConfig({ gptsovitsDir: dirInput.trim() })
         setDirInput('')
         refreshGptStatus()
       }
@@ -346,8 +365,15 @@ export function apply(ctx) {
         warnLine ? React.createElement('div', { className: 'atri-card-status atri-card-warn' }, warnLine) : null,
         React.createElement('div', { className: 'atri-card-actions' },
           btn(gpt.deploying ? '部署中…' : (gpt.dirOk ? '重新部署' : '一键部署'), () => { hostLocal.call('deployGptSoVITS', {}).catch(() => {}) }),
-          btn(gpt.clearing ? '清除中…' : '清除', () => { hostLocal.call('clearGptSoVITS', {}).catch(() => {}) }, true),
+          gpt.managed && !clearPending && btn('清除', () => { setClearMessage(''); setConfirmDir(gpt.dir) }, true),
         ),
+        !gpt.managed && gpt.dirOk && React.createElement('div', { className: 'atri-card-desc' }, '此目录没有插件部署标记。旧版或手动部署请手动清理。'),
+        confirmDir && confirmDir === gpt.dir && React.createElement('div', { className: 'atri-card-status' },
+          React.createElement('p', null, '将永久删除此目录及其中的所有文件：' + confirmDir),
+          clearPending ? '清除中…' : btn('确认删除', clearDeployment, true),
+          !clearPending && btn('取消', () => setConfirmDir('')),
+        ),
+        clearMessage && React.createElement('div', { className: 'atri-card-status' }, clearMessage),
         React.createElement('div', { className: 'atri-settings-row', style: { marginTop: '10px' } },
           React.createElement('span', { className: 'atri-row-label' }, '部署位置'),
           React.createElement('input', {

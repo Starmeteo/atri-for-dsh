@@ -42,8 +42,16 @@ function apply(ctx) {
   const layout = ctx.get("layout");
   const hostLocal = {
     call: async (m, args) => {
-      const res = await fetch("/atri/rpc?m=" + encodeURIComponent(m) + "&args=" + encodeURIComponent(JSON.stringify(args || {})), { cache: "no-store" });
-      return await res.json();
+      const readOnly = m === "getStatus" || m === "gptStatus";
+      const options = readOnly ? {} : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(args || {})
+      };
+      const res = await fetch("/atri/rpc?m=" + encodeURIComponent(m), { ...options, cache: "no-store" });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "ATRI RPC failed");
+      return result;
     }
   };
   function domCss(css) {
@@ -204,35 +212,12 @@ function apply(ctx) {
   }
   rpcReport("client apply start");
   let iframeEl = null;
-  let panelSrc = "/atri/panel.html";
-  let panelSrcSet = false;
-  let lastSentCfg = "";
-  function encURI(s) {
-    const bytes = new TextEncoder().encode(String(s));
-    let out = "";
-    for (let i = 0; i < bytes.length; i++) {
-      const b = bytes[i];
-      const c = String.fromCharCode(b);
-      if (c >= "A" && c <= "Z" || c >= "a" && c <= "z" || c >= "0" && c <= "9" || c === "-" || c === "_" || c === "." || c === "~") out += c;
-      else out += "%" + (b < 16 ? "0" : "") + b.toString(16).toUpperCase();
-    }
-    return out;
-  }
   function notifyOpen() {
     if (!iframeEl || !iframeEl.contentWindow) return;
     try {
       iframeEl.contentWindow.postMessage({ type: "atri/open" }, "*");
     } catch (e) {
     }
-  }
-  function iframeSrc(config) {
-    let q = "";
-    try {
-      q = encURI(JSON.stringify(config || {}));
-    } catch (e) {
-      q = "";
-    }
-    return "/atri/panel.html" + (q ? "?cfg=" + q : "");
   }
   function RootPoller() {
     import_react.default.useEffect(() => {
@@ -248,39 +233,17 @@ function apply(ctx) {
     return null;
   }
   function AtriColumn() {
-    const config = useStore(configStore);
     const status = useStore(statusStore);
     import_react.default.useEffect(() => {
       rpcReport("column mounted");
       return () => rpcReport("column unmounted");
     }, []);
-    if (!panelSrcSet && config) {
-      panelSrcSet = true;
-      panelSrc = iframeSrc(config);
-    }
-    import_react.default.useEffect(() => {
-      if (!config) return;
-      let s = "";
-      try {
-        s = JSON.stringify(config);
-      } catch (e) {
-        return;
-      }
-      if (s === lastSentCfg) return;
-      lastSentCfg = s;
-      if (iframeEl && iframeEl.contentWindow) {
-        try {
-          iframeEl.contentWindow.postMessage({ type: "atri/config", value: config }, "*");
-        } catch (e) {
-        }
-      }
-    }, [config]);
     return import_react.default.createElement(
       "div",
       { className: "atri-col" },
       import_react.default.createElement("iframe", {
         className: "atri-frame",
-        src: panelSrc,
+        src: "/atri/panel.html",
         title: "ATRI Live2D",
         allow: "microphone; camera; autoplay",
         ref: (el) => {
@@ -328,6 +291,48 @@ function apply(ctx) {
       placeholder: props.placeholder || "",
       onChange: (e) => props.onChange(e.target.value),
       className: "atri-input"
+    });
+  }
+  function SecretSetting({ field, configured, description }) {
+    const [draft, setDraft] = import_react.default.useState("");
+    const [saving, setSaving] = import_react.default.useState(false);
+    const [notice, setNotice] = import_react.default.useState("");
+    async function save(value) {
+      setSaving(true);
+      setNotice("");
+      const result = await patchConfig({ [field]: value });
+      if (result) {
+        setDraft("");
+        setNotice(value ? "\u5DF2\u4FDD\u5B58" : "\u5DF2\u6E05\u9664");
+      } else {
+        setNotice("\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5");
+      }
+      setSaving(false);
+    }
+    return Row({
+      label: "API Key",
+      desc: (configured ? "\u5DF2\u914D\u7F6E\u3002" : "\u672A\u914D\u7F6E\u3002") + description,
+      control: import_react.default.createElement(
+        "div",
+        { className: "atri-card-actions" },
+        import_react.default.createElement("input", {
+          type: "password",
+          className: "atri-input",
+          value: draft,
+          maxLength: 200,
+          autoComplete: "new-password",
+          "aria-label": "\u8F93\u5165\u65B0 API Key",
+          disabled: saving,
+          placeholder: configured ? "\u8F93\u5165\u65B0\u5BC6\u94A5\u4EE5\u66FF\u6362" : "\u8F93\u5165\u5BC6\u94A5",
+          onChange: (e) => {
+            setDraft(e.target.value);
+            setNotice("");
+          }
+        }),
+        import_react.default.createElement("button", { disabled: saving || !draft.trim(), onClick: () => save(draft.trim()) }, "\u4FDD\u5B58"),
+        configured && import_react.default.createElement("button", { disabled: saving, onClick: () => save("") }, "\u6E05\u9664"),
+        import_react.default.createElement("span", { role: "status" }, notice)
+      )
     });
   }
   function GptCard() {
@@ -482,9 +487,9 @@ function apply(ctx) {
       content = import_react.default.createElement(
         "div",
         null,
-        Row({ label: "API \u5730\u5740", desc: "OpenAI \u517C\u5BB9\u683C\u5F0F\uFF0C\u7559\u7A7A\u7528 DSH \u9ED8\u8BA4\u6A21\u578B", control: TextInput({ value: config.chatBaseUrl, placeholder: "https://api.deepseek.com/v1", onChange: (v) => patchConfig({ chatBaseUrl: v }) }) }),
+        Row({ label: "API \u5730\u5740", desc: "\u586B\u5199\u4E0E\u5BC6\u94A5\u5BF9\u5E94\u7684 OpenAI \u517C\u5BB9\u670D\u52A1\u5730\u5740", control: TextInput({ value: config.chatBaseUrl, placeholder: "https://api.deepseek.com/v1", onChange: (v) => patchConfig({ chatBaseUrl: v }) }) }),
         Row({ label: "\u6A21\u578B\u540D", control: TextInput({ value: config.chatModel, placeholder: "deepseek-chat", onChange: (v) => patchConfig({ chatModel: v }) }) }),
-        Row({ label: "API Key", desc: "\u7559\u7A7A = \u4F7F\u7528 DSH \u9ED8\u8BA4\u6A21\u578B\u901A\u9053", control: TextInput({ type: "password", value: config.chatApiKey, placeholder: "sk-\u2026", onChange: (v) => patchConfig({ chatApiKey: v }) }) })
+        import_react.default.createElement(SecretSetting, { key: "chatApiKey", field: "chatApiKey", configured: config.hasChatApiKey, description: "\u6E05\u9664\u5BC6\u94A5\u540E\u4F7F\u7528 DSH \u9ED8\u8BA4\u6A21\u578B\u3002" })
       );
     } else if (tab === "voice") {
       content = import_react.default.createElement(
@@ -501,6 +506,7 @@ function apply(ctx) {
         null,
         import_react.default.createElement(GptCard),
         Row({ label: "API \u5730\u5740", desc: "GPT-SoVITS api_v2 \u670D\u52A1\u5730\u5740", control: TextInput({ value: config.gptsovitsUrl, placeholder: "http://127.0.0.1:9880", onChange: (v) => patchConfig({ gptsovitsUrl: v }) }) }),
+        import_react.default.createElement(SecretSetting, { key: "gptsovitsApiKey", field: "gptsovitsApiKey", configured: config.hasGptsovitsApiKey, description: "\u670D\u52A1\u542F\u7528\u9274\u6743\u65F6\u586B\u5199\u3002" }),
         Row({ label: "\u53C2\u8003\u97F3\u9891\u8DEF\u5F84", desc: "\u670D\u52A1\u7AEF\u53EF\u8BBF\u95EE\u7684 wav \u8DEF\u5F84\uFF08\u7559\u7A7A\u81EA\u52A8\u63A2\u6D4B\uFF09", control: TextInput({ value: config.refAudio, placeholder: "\u2026/refs/\u53C2\u8003\u97F3\u9891.wav", onChange: (v) => patchConfig({ refAudio: v }) }) }),
         Row({ label: "\u53C2\u8003\u97F3\u9891\u6587\u672C", desc: "\u8BE5 wav \u5BF9\u5E94\u7684\u65E5\u6587\u539F\u6587", control: TextInput({ value: config.promptText, placeholder: "\u308F\u305F\u3057\u306F\u3084\u306F\u308A\u30DD\u30F3\u30B3\u30C4\u3067\u3059\u3002\u2026", onChange: (v) => patchConfig({ promptText: v }) }) }),
         Row({ label: "\u6587\u672C\u8BED\u8A00", control: Select({ value: config.textLang, options: [["ja", "\u65E5\u6587 (ja)"], ["zh", "\u4E2D\u6587 (zh)"], ["en", "\u82F1\u6587 (en)"], ["auto", "\u81EA\u52A8 (auto)"]], onChange: (v) => patchConfig({ textLang: v }) }) }),

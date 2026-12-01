@@ -418,12 +418,12 @@ return {
           const wavs = (entries || []).filter((e) => typeof e.name === 'string' && /\.wav$/i.test(e.name))
           if (wavs.length > 0) {
             const first = wavs[0].name
-            config.refAudio = dir.replace(/[\\/]+$/, '') + '/' + first
+            const patch = { refAudio: dir.replace(/[\\/]+$/, '') + '/' + first }
             if (!config.promptText || config.promptText === DEFAULT_CONFIG.promptText) {
-              config.promptText = first.replace(/\.wav$/i, '')
+              patch.promptText = first.replace(/\.wav$/i, '')
             }
-            console.log('[atri] 自动探测参考音频:', config.refAudio)
-            await saveConfig()
+            await updateConfig(patch)
+            console.log('[atri] 自动探测参考音频:', patch.refAudio)
             return
           }
         } catch (e) { /* try next */ }
@@ -444,12 +444,31 @@ return {
       }
     }
 
-    async function saveConfig() {
-      try {
-        await writeTextSafe(CONFIG_PATH, JSON.stringify(config, null, 2))
-      } catch (e) {
-        console.error('[atri] 保存配置失败:', e && e.message ? e.message : String(e))
-      }
+    function panelConfig() {
+      return { voiceOn: config.voiceOn, chatOn: config.chatOn, provider: config.provider }
+    }
+
+    function settingsConfig() {
+      const result = panelConfig()
+      for (const key of [
+        'personaOn', 'idleChatOn', 'idleChatMs', 'edgeVoice', 'edgeRate', 'edgePitch',
+        'chatBaseUrl', 'chatModel', 'gptsovitsDir', 'gptsovitsUrl', 'refAudio', 'promptText',
+        'promptLang', 'textLang', 'speedFactor', 'topK', 'topP', 'temperature', 'maxCharsPerTurn',
+      ]) result[key] = config[key]
+      result.hasChatApiKey = !!config.chatApiKey
+      result.hasGptsovitsApiKey = !!config.gptsovitsApiKey
+      return result
+    }
+
+    let configWrites = Promise.resolve()
+    function updateConfig(patch) {
+      const write = configWrites.then(async () => {
+        const next = Object.assign({}, config, patch)
+        await writeTextSafe(CONFIG_PATH, JSON.stringify(next, null, 2))
+        config = next
+      })
+      configWrites = write.catch(() => {})
+      return write
     }
 
     function sanitizePatch(p) {
@@ -1210,7 +1229,7 @@ return {
         }
         sendJson(res, 200, {
           cursor: maxIssuedId,
-          config,
+          config: panelConfig(),
           utterances: items,
           tts: config.provider,
         })
@@ -1336,8 +1355,10 @@ return {
         }
         if (cmd === 'setvoice') {
           const on = q.on === '1' || q.on === 'true'
-          config = Object.assign({}, config, { voiceOn: on })
-          saveConfig().catch((e) => console.error('[atri] saveConfig:', e))
+          try { await updateConfig({ voiceOn: on }) } catch (e) {
+            sendJson(res, 500, { error: '配置保存失败' })
+            return
+          }
           sendJson(res, 200, { ok: true, voiceOn: on })
           return
         }
@@ -1422,7 +1443,7 @@ return {
 
     // ---------------- RPC ----------------
     ctx.effect(() => harness.handle('getStatus', async () => ({
-      config,
+      config: settingsConfig(),
       tts: config.provider,
       queue: queue.length,
       cache: ttsCache.size,
@@ -1431,9 +1452,13 @@ return {
 
     ctx.effect(() => harness.handle('setConfig', async (patch) => {
       const clean = sanitizePatch(patch)
-      config = Object.assign({}, config, clean)
-      await saveConfig()
-      return config
+      for (const key of ['chatApiKey', 'gptsovitsApiKey']) {
+        if (patch && Object.prototype.hasOwnProperty.call(patch, key) && clean[key] === undefined) {
+          throw new Error('密钥须为不超过 200 个字符的文本')
+        }
+      }
+      await updateConfig(clean)
+      return settingsConfig()
     }))
 
     ctx.effect(() => harness.handle('testChat', async () => {
@@ -1681,17 +1706,13 @@ return {
 
     // ---------------- 启动 ----------------
     console.log('[atri] 启动路径: ROOT=', ROOT, 'DATA_DIR=', DATA_DIR)
-    ensureDataDirs().then(() => {
-      adoptSessionPaths().then(() => {
-        ensureDataDirs().then(() => {
-          loadConfig().catch((e) => console.error('[atri] loadConfig:', e))
-          loadPersona().catch((e) => console.error('[atri] loadPersona:', e))
-          loadMemory().then(() => {
-            console.log('[atri] 记忆已加载:', memory.history.length, '条历史,', memory.facts.length, '条长期事实')
-          }).catch((e) => console.error('[atri] loadMemory:', e))
-          probeRefAudio().catch((e) => console.error('[atri] probeRefAudio:', e))
-        })
-      })
+    configWrites = ensureDataDirs().then(adoptSessionPaths).then(ensureDataDirs).then(loadConfig)
+    configWrites.then(() => {
+      loadPersona().catch((e) => console.error('[atri] loadPersona:', e))
+      loadMemory().then(() => {
+        console.log('[atri] 记忆已加载:', memory.history.length, '条历史,', memory.facts.length, '条长期事实')
+      }).catch((e) => console.error('[atri] loadMemory:', e))
+      probeRefAudio().catch((e) => console.error('[atri] probeRefAudio:', e))
     })
     console.log('[atri] ATRI v1 host 已就绪。配置:', JSON.stringify({ voiceOn: config.voiceOn, chatOn: config.chatOn, idleChatOn: config.idleChatOn, tts: config.provider }))
   },

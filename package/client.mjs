@@ -13,8 +13,14 @@ export function apply(ctx) {
     const layout = ctx.get('layout')    // ---------------- 静态版桥接（host → fetch；styles → DOM） ----------------
     const hostLocal = {
       call: async (m, args) => {
-        const res = await fetch('/atri/rpc?m=' + encodeURIComponent(m) + '&args=' + encodeURIComponent(JSON.stringify(args || {})), { cache: 'no-store' })
-        return await res.json()
+        const readOnly = m === 'getStatus' || m === 'gptStatus'
+        const options = readOnly ? {} : {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}),
+        }
+        const res = await fetch('/atri/rpc?m=' + encodeURIComponent(m), { ...options, cache: 'no-store' })
+        const result = await res.json()
+        if (!res.ok) throw new Error(result.error || 'ATRI RPC failed')
+        return result
       },
     }
     function domCss(css) {
@@ -174,33 +180,12 @@ export function apply(ctx) {
 
     rpcReport('client apply start')
 
-    // iframe 引用与初始 src（模块级单例）
+    // 面板通过 /atri/poll 接收所需的三个公开配置字段。
     let iframeEl = null
-    let panelSrc = '/atri/panel.html'
-    let panelSrcSet = false
-    let lastSentCfg = ''
-
-    function encURI(s) {
-      const bytes = new TextEncoder().encode(String(s))
-      let out = ''
-      for (let i = 0; i < bytes.length; i++) {
-        const b = bytes[i]
-        const c = String.fromCharCode(b)
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '-' || c === '_' || c === '.' || c === '~') out += c
-        else out += '%' + (b < 16 ? '0' : '') + b.toString(16).toUpperCase()
-      }
-      return out
-    }
 
     function notifyOpen() {
       if (!iframeEl || !iframeEl.contentWindow) return
       try { iframeEl.contentWindow.postMessage({ type: 'atri/open' }, '*') } catch (e) { /* iframe 未就绪 */ }
-    }
-
-    function iframeSrc(config) {
-      let q = ''
-      try { q = encURI(JSON.stringify(config || {})) } catch (e) { q = '' }
-      return '/atri/panel.html' + (q ? '?cfg=' + q : '')
     }
 
     // ---------------- 轮询根组件（始终渲染 null） ----------------
@@ -217,7 +202,6 @@ export function apply(ctx) {
 
     // ---------------- 右侧栏 ATRI 列 ----------------
     function AtriColumn() {
-      const config = useStore(configStore)
       const status = useStore(statusStore)
 
       React.useEffect(() => {
@@ -225,26 +209,10 @@ export function apply(ctx) {
         return () => rpcReport('column unmounted')
       }, [])
 
-      if (!panelSrcSet && config) {
-        panelSrcSet = true
-        panelSrc = iframeSrc(config)
-      }
-
-      React.useEffect(() => {
-        if (!config) return
-        let s = ''
-        try { s = JSON.stringify(config) } catch (e) { return }
-        if (s === lastSentCfg) return
-        lastSentCfg = s
-        if (iframeEl && iframeEl.contentWindow) {
-          try { iframeEl.contentWindow.postMessage({ type: 'atri/config', value: config }, '*') } catch (e) { /* iframe 未就绪 */ }
-        }
-      }, [config])
-
       return React.createElement('div', { className: 'atri-col' },
         React.createElement('iframe', {
           className: 'atri-frame',
-          src: panelSrc,
+          src: '/atri/panel.html',
           title: 'ATRI Live2D',
           allow: 'microphone; camera; autoplay',
           ref: (el) => { iframeEl = el },
@@ -289,6 +257,39 @@ export function apply(ctx) {
         placeholder: props.placeholder || '',
         onChange: (e) => props.onChange(e.target.value),
         className: 'atri-input',
+      })
+    }
+
+    function SecretSetting({ field, configured, description }) {
+      const [draft, setDraft] = React.useState('')
+      const [saving, setSaving] = React.useState(false)
+      const [notice, setNotice] = React.useState('')
+      async function save(value) {
+        setSaving(true)
+        setNotice('')
+        const result = await patchConfig({ [field]: value })
+        if (result) {
+          setDraft('')
+          setNotice(value ? '已保存' : '已清除')
+        } else {
+          setNotice('保存失败，请重试')
+        }
+        setSaving(false)
+      }
+      return Row({
+        label: 'API Key',
+        desc: (configured ? '已配置。' : '未配置。') + description,
+        control: React.createElement('div', { className: 'atri-card-actions' },
+          React.createElement('input', {
+            type: 'password', className: 'atri-input', value: draft, maxLength: 200,
+            autoComplete: 'new-password', 'aria-label': '输入新 API Key', disabled: saving,
+            placeholder: configured ? '输入新密钥以替换' : '输入密钥',
+            onChange: (e) => { setDraft(e.target.value); setNotice('') },
+          }),
+          React.createElement('button', { disabled: saving || !draft.trim(), onClick: () => save(draft.trim()) }, '保存'),
+          configured && React.createElement('button', { disabled: saving, onClick: () => save('') }, '清除'),
+          React.createElement('span', { role: 'status' }, notice),
+        ),
       })
     }
 
@@ -418,9 +419,9 @@ export function apply(ctx) {
         )
       } else if (tab === 'chat') {
         content = React.createElement('div', null,
-          Row({ label: 'API 地址', desc: 'OpenAI 兼容格式，留空用 DSH 默认模型', control: TextInput({ value: config.chatBaseUrl, placeholder: 'https://api.deepseek.com/v1', onChange: (v) => patchConfig({ chatBaseUrl: v }) }) }),
+          Row({ label: 'API 地址', desc: '填写与密钥对应的 OpenAI 兼容服务地址', control: TextInput({ value: config.chatBaseUrl, placeholder: 'https://api.deepseek.com/v1', onChange: (v) => patchConfig({ chatBaseUrl: v }) }) }),
           Row({ label: '模型名', control: TextInput({ value: config.chatModel, placeholder: 'deepseek-chat', onChange: (v) => patchConfig({ chatModel: v }) }) }),
-          Row({ label: 'API Key', desc: '留空 = 使用 DSH 默认模型通道', control: TextInput({ type: 'password', value: config.chatApiKey, placeholder: 'sk-…', onChange: (v) => patchConfig({ chatApiKey: v }) }) }),
+          React.createElement(SecretSetting, { key: 'chatApiKey', field: 'chatApiKey', configured: config.hasChatApiKey, description: '清除密钥后使用 DSH 默认模型。' }),
         )
       } else if (tab === 'voice') {
         content = React.createElement('div', null,
@@ -433,6 +434,7 @@ export function apply(ctx) {
         content = React.createElement('div', null,
           React.createElement(GptCard),
           Row({ label: 'API 地址', desc: 'GPT-SoVITS api_v2 服务地址', control: TextInput({ value: config.gptsovitsUrl, placeholder: 'http://127.0.0.1:9880', onChange: (v) => patchConfig({ gptsovitsUrl: v }) }) }),
+          React.createElement(SecretSetting, { key: 'gptsovitsApiKey', field: 'gptsovitsApiKey', configured: config.hasGptsovitsApiKey, description: '服务启用鉴权时填写。' }),
           Row({ label: '参考音频路径', desc: '服务端可访问的 wav 路径（留空自动探测）', control: TextInput({ value: config.refAudio, placeholder: '…/refs/参考音频.wav', onChange: (v) => patchConfig({ refAudio: v }) }) }),
           Row({ label: '参考音频文本', desc: '该 wav 对应的日文原文', control: TextInput({ value: config.promptText, placeholder: 'わたしはやはりポンコツです。…', onChange: (v) => patchConfig({ promptText: v }) }) }),
           Row({ label: '文本语言', control: Select({ value: config.textLang, options: [['ja', '日文 (ja)'], ['zh', '中文 (zh)'], ['en', '英文 (en)'], ['auto', '自动 (auto)']], onChange: (v) => patchConfig({ textLang: v }) }) }),

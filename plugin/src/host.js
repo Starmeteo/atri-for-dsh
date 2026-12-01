@@ -440,7 +440,23 @@ return {
         const info = await fs.stat(t)
         if (info === undefined) return
         const parsed = JSON.parse(await fs.readText(t))
-        if (parsed && typeof parsed === 'object') config = Object.assign({}, DEFAULT_CONFIG, parsed)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+        let migrated = false
+        for (const key of ['promptLang', 'textLang']) {
+          if (parsed[key] === '日文') {
+            parsed[key] = 'ja'
+            migrated = true
+          }
+        }
+        config = Object.assign({}, DEFAULT_CONFIG, parsed)
+        if (migrated) {
+          // loadConfig 已在配置写入队列内；在后续设置变更之前保存迁移。
+          try {
+            await writeTextSafe(CONFIG_PATH, JSON.stringify(parsed, null, 2))
+          } catch (e) {
+            console.error('[atri] 保存语言配置迁移失败:', e && e.message ? e.message : String(e))
+          }
+        }
       } catch (e) {
         console.error('[atri] 读取配置失败:', e && e.message ? e.message : String(e))
       }

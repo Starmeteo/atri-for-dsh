@@ -55,7 +55,7 @@ const STATIC_PATHS = `    // 静态版路径（由 tools/build_static.mjs 生成
 `
 
 function transformHost() {
-  let s = readFileSync(join(ROOT, 'plugin/src/host.js'), 'utf8')
+  let s = readFileSync(join(ROOT, 'plugin/src/host.js'), 'utf8').replace(/\r\n/g, '\n')
   const marker = `return {\n  inject: ['timer'],\n  apply(ctx) {`
   if (!s.includes(marker)) throw new Error('plugin/src/host.js: 找不到注入标记')
   s = s.replace(marker, `// 静态版 host（由 tools/build_static.mjs 生成，勿手改）
@@ -84,7 +84,7 @@ export function apply(ctx) {`)
 }
 
 function transformClient() {
-  let s = readFileSync(join(ROOT, 'plugin/src/client.js'), 'utf8')
+  let s = readFileSync(join(ROOT, 'plugin/src/client.js'), 'utf8').replace(/\r\n/g, '\n')
   const marker = `return {\n  inject: ['timer'],\n  apply(ctx) {`
   if (!s.includes(marker)) throw new Error('plugin/src/client.js: 找不到注入标记')
   s = s.replace(marker, `// 静态版 client（由 tools/build_static.mjs 生成，勿手改）

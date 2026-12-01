@@ -65,17 +65,17 @@ function Select-TtsChannel {
   if ($script:Channel -ne '') { return $script:Channel }
   Write-Host ''
   Write-Host '  TTS 语音通道选择：' -ForegroundColor Cyan
-  Write-Host '    [1] GPT-SoVITS（推荐：亚托莉专属音色，自动部署，需网络+时间）'
-  Write-Host '    [2] Edge TTS（云端日语，快速省事，开箱即用）'
+  Write-Host '    [1] Edge TTS（默认，云端日语）'
+  Write-Host '    [2] GPT-SoVITS（亚托莉专属音色，自动部署约需 2 GB 下载）'
   Write-Host '    [3] 浏览器日语语音（需系统日语语音包）'
   Write-Host ''
   $ch = (Read-Host '请选择 [1/2/3]，回车默认 [1]').Trim()
   switch ($ch) {
-    '' { return 'gptsovits' }
-    '1' { return 'gptsovits' }
-    '2' { return 'edge' }
+    '' { return 'edge' }
+    '1' { return 'edge' }
+    '2' { return 'gptsovits' }
     '3' { return 'browser' }
-    default { Write-Warn '无效选择，使用默认 [1] GPT-SoVITS'; return 'gptsovits' }
+    default { Write-Warn '无效选择，使用默认 [1] Edge TTS'; return 'edge' }
   }
 }
 
@@ -221,7 +221,7 @@ function Install-Plugins {
     Write-Ok 'atri 行已存在；已清理补丁文件（移除空数组 []）'
   }
 
-  # 4. TTS 通道（交互选择；默认 GPT-SoVITS 自动部署）
+  # 4. TTS 通道（交互选择；默认 Edge TTS）
   Write-Info '[4/4] 配置 TTS 通道…'
   $channel = Select-TtsChannel
   $dataConfig = Join-Path $dataDir 'config\atri.json'

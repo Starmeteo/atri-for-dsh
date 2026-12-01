@@ -5,7 +5,7 @@
   "chatOn": true,
   "idleChatOn": true,
   "idleChatMs": 1200000,
-  "provider": "gptsovits",
+  "provider": "edge",
   "gptsovitsUrl": "http://127.0.0.1:9880",
   "gptsovitsApiKey": "",
   "refAudio": "",

@@ -25,14 +25,134 @@ $dshHome = $env:DSH_HOME
 if (-not $dshHome) { $dshHome = Join-Path $env:USERPROFILE '.dsh' }
 if (-not $InstallDir) { $InstallDir = Join-Path $dshHome 'atri\gptsovits' }
 
+# 只有本安装器新克隆的目录才写入归属标记。旧版和手动部署仍可复用。
+function Get-DeploymentPath([string]$Path) {
+  if ($Path -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^?.\\][^\\]*\\[^\\]+)') {
+    throw '部署位置必须是本地盘或网络共享上的绝对路径。'
+  }
+  $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+  if ($full -eq [IO.Path]::GetPathRoot($full + '\').TrimEnd('\')) {
+    throw '不能使用磁盘或共享根目录作为部署目录。'
+  }
+  return $full
+}
+
+function Assert-NoLinkedAncestor([string]$Directory) {
+  $item = [IO.DirectoryInfo]::new($Directory)
+  while ($null -ne $item) {
+    if ($item.Exists -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "部署目录路径中包含链接，已停止：$($item.FullName)"
+    }
+    $item = $item.Parent
+  }
+}
+
+function Assert-NoLinkedContents([IO.DirectoryInfo]$Directory) {
+  foreach ($entry in $Directory.EnumerateFileSystemInfos()) {
+    if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      throw "部署目录中包含链接，请手动检查：$($entry.FullName)"
+    }
+    if ($entry -is [IO.DirectoryInfo]) { Assert-NoLinkedContents $entry }
+  }
+}
+
+$InstallDir = Get-DeploymentPath $InstallDir
+$ownershipFile = [IO.Path]::Combine($InstallDir, '.atri-deployment-v1')
+$ownershipText = "atri-for-dsh`n$InstallDir"
+
+# 保存由插件启动的 API 实例。验证创建时间、解释器和完整脚本参数后才允许结束进程。
+$apiStateFile = [IO.Path]::Combine($InstallDir, '.atri-api-process.json')
+function Get-RecordedApiProcess([string]$ApiPath) {
+  if (-not [IO.File]::Exists($apiStateFile)) { return }
+  $record = [IO.File]::ReadAllText($apiStateFile) | ConvertFrom-Json -ErrorAction Stop
+  if ($record.api -ne $ApiPath -or [int]$record.id -le 0) { return }
+  $proc = Get-Process -Id ([int]$record.id) -ErrorAction SilentlyContinue
+  if (-not $proc) { return }
+  # 保留同一进程的句柄；后续 Kill 即使遇到进程自然退出也不会命中复用的 PID。
+  [void]$proc.Handle
+  if ($proc.StartTime.ToUniversalTime().Ticks.ToString() -ne $record.started -or $proc.Path -ne $record.exe) { return }
+  $instance = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $proc.Id) -ErrorAction Stop
+  $pattern = '^\s*(?:"[^"]+"|\S+)\s+"' + [regex]::Escape($ApiPath) + '"\s+-a\s+127\.0\.0\.1\s+-p\s+9880\s*$'
+  if ($instance.CommandLine -match $pattern) { return $proc }
+}
+
+function Assert-ApiPortAvailable {
+  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 9880)
+  try {
+    $listener.ExclusiveAddressUse = $true
+    $listener.Start()
+  } catch [Net.Sockets.SocketException] {
+    throw '无法监听 127.0.0.1:9880。请先检查端口权限，并手动停止占用它的旧版或外部 API。'
+  } finally {
+    $listener.Stop()
+  }
+}
+
+function Update-ApiProcess([ValidateSet('Start', 'Restart', 'Stop')] [string]$Mode) {
+  $api = [IO.Path]::Combine($InstallDir, 'api_v2.py')
+  if (-not [IO.File]::Exists($api)) { $api = [IO.Path]::Combine($InstallDir, 'api.py') }
+  $mutex = [Threading.Mutex]::new($false, 'Local\ATRI-for-DSH-GPT-API-9880')
+  $locked = $false
+  try {
+    try { $locked = $mutex.WaitOne(10000) }
+    catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { throw '另一个 API 操作正在进行，请稍后重试。' }
+    $existing = Get-RecordedApiProcess $api
+    if ($existing) {
+      if ($Mode -eq 'Start') { return }
+      if (-not $existing.HasExited) {
+        $existing.Kill()
+        if (-not $existing.WaitForExit(5000)) { throw '插件启动的 API 未能退出。' }
+      }
+      [IO.File]::Delete($apiStateFile)
+    }
+    if ($Mode -eq 'Stop') { return }
+    if (-not [IO.File]::Exists($api)) { throw "未找到 API 脚本：$InstallDir" }
+    Assert-ApiPortAvailable
+    $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $logFile = Join-Path $dshHome 'atri\gptsovits-api.log'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($logFile))
+    $proc = Start-Process -FilePath $python -ArgumentList ('"' + $api + '" -a 127.0.0.1 -p 9880') `
+      -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru -ErrorAction Stop `
+      -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
+    try {
+      $record = @{ id = $proc.Id; started = $proc.StartTime.ToUniversalTime().Ticks.ToString(); exe = $proc.Path; api = $api }
+      $pending = $apiStateFile + '.tmp-' + [guid]::NewGuid().ToString('N')
+      [IO.File]::WriteAllText($pending, ($record | ConvertTo-Json -Compress))
+      if ([IO.File]::Exists($apiStateFile)) { [IO.File]::Replace($pending, $apiStateFile, [NullString]::Value) }
+      else { [IO.File]::Move($pending, $apiStateFile) }
+    } catch {
+      if (-not $proc.HasExited) { $proc.Kill() }
+      throw
+    } finally {
+      if ($pending -and [IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }
+    }
+  } finally {
+    if ($locked) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+  }
+}
+
 # ---------- Clear ----------
 if ($Action -eq 'Clear') {
-  if (Test-Path $InstallDir) {
-    Remove-Item $InstallDir -Recurse -Force
-    Write-Ok "已清除 GPT-SoVITS 部署：$InstallDir"
-  } else {
-    Write-Ok '没有可清除的部署（目录不存在）'
+  if (-not [IO.Directory]::Exists($InstallDir)) { Write-Ok '没有可清除的部署'; exit 0 }
+  Assert-NoLinkedAncestor $InstallDir
+  foreach ($protected in @($env:USERPROFILE, (Join-Path $dshHome 'atri'), $PSScriptRoot)) {
+    if ($protected -and ([IO.Path]::GetFullPath($protected).TrimEnd('\') + '\').StartsWith(
+        $InstallDir + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      throw "不能清除用户、插件或运行数据的上级目录：$InstallDir"
+    }
   }
+  if (-not [IO.File]::Exists($ownershipFile) -or
+      ([IO.File]::GetAttributes($ownershipFile) -band [IO.FileAttributes]::ReparsePoint) -or
+      ([IO.FileInfo]::new($ownershipFile)).Length -gt 4096 -or
+      [IO.File]::ReadAllText($ownershipFile) -ne $ownershipText) {
+    throw "无法验证部署归属。旧版或手动部署请手动清理：$InstallDir"
+  }
+  Assert-NoLinkedContents ([IO.DirectoryInfo]::new($InstallDir))
+  Update-ApiProcess 'Stop'
+  Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction Stop
+  Write-Ok "已清除 GPT-SoVITS 部署：$InstallDir"
   exit 0
 }
 
@@ -78,7 +198,7 @@ if ($Action -eq 'ImportWeights') {
   if (-not (Test-Path $api)) { $api = Join-Path $InstallDir 'api.py' }
   if (Test-Path $api) {
     Write-Info '重启 API 以加载新权重…'
-    & "$PSScriptRoot\deploy-gptsovits.ps1" -Action RestartApi -InstallDir $InstallDir
+    Update-ApiProcess 'Restart'
   } else {
     Write-Warn '尚未部署 GPT-SoVITS，跳过 API 重启（权重已就位，部署后即可使用）'
   }
@@ -87,23 +207,8 @@ if ($Action -eq 'ImportWeights') {
 
 # ---------- RestartApi ----------
 if ($Action -eq 'RestartApi') {
-  $python = $null
-  try { $python = (Get-Command python -ErrorAction Stop).Source } catch { $python = $null }
-  if (-not $python) { Write-Warn '未检测到 python，无法重启 API'; exit 1 }
-  Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*api_v2.py*' -or $_.CommandLine -like '*api.py*' } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  Start-Sleep -Seconds 2
-  $logFile = Join-Path $dshHome 'atri\gptsovits-api.log'
-  $api = Join-Path $InstallDir 'api_v2.py'
-  if (-not (Test-Path $api)) { $api = Join-Path $InstallDir 'api.py' }
-  if (Test-Path $api) {
-    Start-Process -FilePath $python -ArgumentList @($api, '-a', '127.0.0.1', '-p', '9880') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
-    Write-Ok 'API 已重启，模型重新加载中…'
-  } else {
-    Write-Warn "未找到 api_v2.py / api.py（$InstallDir），无法重启 API"
-    exit 1
-  }
+  Update-ApiProcess 'Restart'
+  Write-Ok 'API 已重启，模型重新加载中…'
   exit 0
 }
 
@@ -131,13 +236,18 @@ if (-not $python) { Write-Warn '未检测到 python，无法自动部署。请�
 
 # 2) clone
 if (-not (Test-Path (Join-Path $InstallDir 'api_v2.py'))) {
-  New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+  Assert-NoLinkedAncestor $InstallDir
+  [void][IO.Directory]::CreateDirectory($InstallDir)
+  if ([IO.Directory]::GetFileSystemEntries($InstallDir).Length -gt 0) {
+    throw "新部署需要空文件夹，请选择专用目录：$InstallDir"
+  }
   Write-Info '克隆 GPT-SoVITS 仓库（约 300MB，视网络而定）…'
   git clone --depth 1 https://github.com/RVC-Boss/GPT-SoVITS.git $InstallDir 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $InstallDir 'api_v2.py'))) {
     Write-Warn 'clone 失败。请手动部署（docs/gptsovits-setup.md）或改用 Edge TTS。'
     exit 1
   }
+  [IO.File]::WriteAllText($ownershipFile, $ownershipText)
 } else {
   Write-Ok '仓库已存在，跳过 clone'
 }
@@ -181,16 +291,7 @@ if ($ModelDir) {
 # 5) 启动 api_v2（后台，写日志）
 $logFile = Join-Path $dshHome 'atri\gptsovits-api.log'
 Write-Info '启动 GPT-SoVITS API（127.0.0.1:9880，首次加载模型需等待）…'
-$api = Join-Path $InstallDir 'api_v2.py'
-if (Test-Path $api) {
-  Start-Process -FilePath $python -ArgumentList @($api, '-a', '127.0.0.1', '-p', '9880') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
-} else {
-  Write-Warn '未找到 api_v2.py（旧版仓库可能是 api.py），尝试 api.py …'
-  $api = Join-Path $InstallDir 'api.py'
-  if (Test-Path $api) {
-    Start-Process -FilePath $python -ArgumentList @($api, '-a', '127.0.0.1', '-p', '9880') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError ($logFile + '.err')
-  }
-}
+Update-ApiProcess 'Start'
 
 # 6) 探测
 $ok = $false

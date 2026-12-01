@@ -32,8 +32,12 @@ try {
 $extract = Join-Path $stage 'extract'
 Expand-Archive -Path $zip -DestinationPath $extract -Force
 $inner = Join-Path $extract 'ATRI-for-DSH'
-if (-not (Test-Path (Join-Path $inner 'install-atri.ps1'))) {
-  Write-Fail '下载的包不完整（缺少 install-atri.ps1）'
+if (-not (Test-Path -LiteralPath (Join-Path $inner 'install-atri.ps1') -PathType Leaf)) {
+  $inner = $extract
+}
+if (-not (Test-Path -LiteralPath (Join-Path $inner 'install-atri.ps1') -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $inner 'package\host.mjs') -PathType Leaf)) {
+  Write-Fail '下载的包不完整（缺少 install-atri.ps1 或 package/host.mjs）'
   exit 1
 }
 Write-Ok '下载完成，开始安装…'

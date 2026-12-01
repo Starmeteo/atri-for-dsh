@@ -207,6 +207,8 @@ return {
     let chatSeq = 0
     const chatStreams = new Map()
     let memory = { facts: [], history: [], summary: '', lastGreetAt: 0, greetCount: 0 }
+    let compactingHistory = false
+    let memorySave = Promise.resolve()
     const ttsCache = new Map()
     const ttsOrder = []
     const ttsInflight = new Map()
@@ -418,12 +420,12 @@ return {
           const wavs = (entries || []).filter((e) => typeof e.name === 'string' && /\.wav$/i.test(e.name))
           if (wavs.length > 0) {
             const first = wavs[0].name
-            config.refAudio = dir.replace(/[\\/]+$/, '') + '/' + first
+            const patch = { refAudio: dir.replace(/[\\/]+$/, '') + '/' + first }
             if (!config.promptText || config.promptText === DEFAULT_CONFIG.promptText) {
-              config.promptText = first.replace(/\.wav$/i, '')
+              patch.promptText = first.replace(/\.wav$/i, '')
             }
-            console.log('[atri] 自动探测参考音频:', config.refAudio)
-            await saveConfig()
+            await updateConfig(patch)
+            console.log('[atri] 自动探测参考音频:', patch.refAudio)
             return
           }
         } catch (e) { /* try next */ }
@@ -438,18 +440,53 @@ return {
         const info = await fs.stat(t)
         if (info === undefined) return
         const parsed = JSON.parse(await fs.readText(t))
-        if (parsed && typeof parsed === 'object') config = Object.assign({}, DEFAULT_CONFIG, parsed)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+        let migrated = false
+        for (const key of ['promptLang', 'textLang']) {
+          if (parsed[key] === '日文') {
+            parsed[key] = 'ja'
+            migrated = true
+          }
+        }
+        config = Object.assign({}, DEFAULT_CONFIG, parsed)
+        if (migrated) {
+          // loadConfig 已在配置写入队列内；在后续设置变更之前保存迁移。
+          try {
+            await writeTextSafe(CONFIG_PATH, JSON.stringify(parsed, null, 2))
+          } catch (e) {
+            console.error('[atri] 保存语言配置迁移失败:', e && e.message ? e.message : String(e))
+          }
+        }
       } catch (e) {
         console.error('[atri] 读取配置失败:', e && e.message ? e.message : String(e))
       }
     }
 
-    async function saveConfig() {
-      try {
-        await writeTextSafe(CONFIG_PATH, JSON.stringify(config, null, 2))
-      } catch (e) {
-        console.error('[atri] 保存配置失败:', e && e.message ? e.message : String(e))
-      }
+    function panelConfig() {
+      return { voiceOn: config.voiceOn, chatOn: config.chatOn, provider: config.provider }
+    }
+
+    function settingsConfig() {
+      const result = panelConfig()
+      for (const key of [
+        'personaOn', 'idleChatOn', 'idleChatMs', 'edgeVoice', 'edgeRate', 'edgePitch',
+        'chatBaseUrl', 'chatModel', 'gptsovitsDir', 'gptsovitsUrl', 'refAudio', 'promptText',
+        'promptLang', 'textLang', 'speedFactor', 'topK', 'topP', 'temperature', 'maxCharsPerTurn',
+      ]) result[key] = config[key]
+      result.hasChatApiKey = !!config.chatApiKey
+      result.hasGptsovitsApiKey = !!config.gptsovitsApiKey
+      return result
+    }
+
+    let configWrites = Promise.resolve()
+    function updateConfig(patch) {
+      const write = configWrites.then(async () => {
+        const next = Object.assign({}, config, patch)
+        await writeTextSafe(CONFIG_PATH, JSON.stringify(next, null, 2))
+        config = next
+      })
+      configWrites = write.catch(() => {})
+      return write
     }
 
     function sanitizePatch(p) {
@@ -524,7 +561,7 @@ return {
     }
 
     function scheduleSaveMemory() {
-      saveMemoryNow().catch((e) => console.error('[atri] 保存记忆失败:', e && e.message ? e.message : e))
+      memorySave = memorySave.then(saveMemoryNow)
     }
 
     async function saveMemoryNow() {
@@ -757,6 +794,7 @@ return {
       const emo = EMOTIONS.indexOf(emotion) >= 0 ? emotion : 'neutral'
       const cnText = (typeof cn === 'string' && cn.length > 0) ? cn : jp
       memory.history.push({ role: 'assistant', jp, cn: cnText, emotion: emo, announce: true, t: now })
+      scheduleSaveMemory()
       if (memory.history.length > 60) maybeCompactHistory()
       if (config.voiceOn !== true) return
       if (now - lastAnnounceAt < 8000) return
@@ -1005,27 +1043,27 @@ return {
     }
 
     async function maybeCompactHistory() {
-      if (memory.history.length <= 60) return
-      const keep = memory.history.slice(-30)
-      const old = memory.history.slice(0, memory.history.length - 30)
-      memory.history = keep
-      if (old.length < 8) {
-        scheduleSaveMemory()
-        return
-      }
+      if (compactingHistory || memory.history.length <= 60) return
+      compactingHistory = true
+      const history = memory.history
       try {
-        const lines = old.map((m) => (m.role === 'user' ? '先輩: ' + m.content : 'アトリ: ' + (m.cn || m.jp))).join('\n')
         const system = '以下は古い会話ログです。重要な出来事、先輩の好み、約束、進行中タスクだけを簡潔に要約してください。無関係な雑談や挨拶は含めない。3〜6行以内で。'
-        const raw = await aiComplete(system, [{ role: 'user', content: lines }], 300)
-        const summary = String(raw || '').trim()
-        if (summary.length > 10) {
-          memory.summary = ((memory.summary || '') + '\n' + summary).trim()
-          if (memory.summary.length > 2000) memory.summary = memory.summary.slice(-2000)
+        while (history.length > 60) {
+          // 每次只总结一小段，模型恢复后也能处理积压的历史。
+          const count = Math.min(history.length - 30, 32)
+          const lines = history.slice(0, count).map((m) => (m.role === 'user' ? '先輩: ' + m.content : 'アトリ: ' + (m.cn || m.jp))).join('\n')
+          const raw = await aiComplete(system, [{ role: 'user', content: lines }], 300)
+          const summary = String(raw || '').trim()
+          if (summary.length <= 10 || memory.history !== history) return
+          memory.summary = ((memory.summary || '') + '\n' + summary).trim().slice(-2000)
+          history.splice(0, count)
+          scheduleSaveMemory()
         }
       } catch (e) {
         console.error('[atri] 历史压缩失败:', e && e.message ? e.message : e)
+      } finally {
+        compactingHistory = false
       }
-      scheduleSaveMemory()
     }
 
     // ---------------- 主动搭话 ----------------
@@ -1210,7 +1248,7 @@ return {
         }
         sendJson(res, 200, {
           cursor: maxIssuedId,
-          config,
+          config: panelConfig(),
           utterances: items,
           tts: config.provider,
         })
@@ -1336,8 +1374,10 @@ return {
         }
         if (cmd === 'setvoice') {
           const on = q.on === '1' || q.on === 'true'
-          config = Object.assign({}, config, { voiceOn: on })
-          saveConfig().catch((e) => console.error('[atri] saveConfig:', e))
+          try { await updateConfig({ voiceOn: on }) } catch (e) {
+            sendJson(res, 500, { error: '配置保存失败' })
+            return
+          }
           sendJson(res, 200, { ok: true, voiceOn: on })
           return
         }
@@ -1422,7 +1462,7 @@ return {
 
     // ---------------- RPC ----------------
     ctx.effect(() => harness.handle('getStatus', async () => ({
-      config,
+      config: settingsConfig(),
       tts: config.provider,
       queue: queue.length,
       cache: ttsCache.size,
@@ -1431,9 +1471,13 @@ return {
 
     ctx.effect(() => harness.handle('setConfig', async (patch) => {
       const clean = sanitizePatch(patch)
-      config = Object.assign({}, config, clean)
-      await saveConfig()
-      return config
+      for (const key of ['chatApiKey', 'gptsovitsApiKey']) {
+        if (patch && Object.prototype.hasOwnProperty.call(patch, key) && clean[key] === undefined) {
+          throw new Error('密钥须为不超过 200 个字符的文本')
+        }
+      }
+      await updateConfig(clean)
+      return settingsConfig()
     }))
 
     ctx.effect(() => harness.handle('testChat', async () => {
@@ -1496,8 +1540,9 @@ return {
         ? config.gptsovitsDir.replace(/[\\/]+$/, '')
         : DATA_DIR + '/gptsovits'
     }
-    let deployStartedAt = 0
-    let clearStartedAt = 0
+    let deploying = false
+    let clearing = false
+    let importingWeights = false
     const DEPLOY_PY = ROOT + '/tools/deploy-gptsovits.ps1'
 
     async function runPowershell(args) {
@@ -1557,8 +1602,9 @@ return {
         refsOk,
         apiUp,
         pythonOk,
-        deploying: deployStartedAt > clearStartedAt && Date.now() - deployStartedAt < 1800000,
-        clearing: clearStartedAt > deployStartedAt && Date.now() - clearStartedAt < 300000,
+        deploying,
+        clearing,
+        managed: dirOk && await hasDir(dir + '/.atri-deployment-v1'),
         dir,
       }
     }
@@ -1569,21 +1615,30 @@ return {
 
     ctx.effect(() => harness.handle('deployGptSoVITS', async () => {
       try {
-        deployStartedAt = Date.now()
-        runPowershell(['-Action', 'Deploy', '-InstallDir', gptSovitsDir()]).catch((e) => console.error('[atri] deploy:', e && e.message ? e.message : e))
+        if (deploying || clearing || importingWeights) return { ok: false, error: '部署操作进行中' }
+        deploying = true
+        runPowershell(['-Action', 'Deploy', '-InstallDir', gptSovitsDir()])
+          .catch((e) => console.error('[atri] deploy:', e && e.message ? e.message : e))
+          .finally(() => { deploying = false })
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
       }
     }))
 
-    ctx.effect(() => harness.handle('clearGptSoVITS', async () => {
+    ctx.effect(() => harness.handle('clearGptSoVITS', async (args) => {
+      const dir = gptSovitsDir()
+      if (!args || args.confirmedDir !== dir) return { ok: false, error: '部署位置已变更，请重新确认' }
+      if (deploying || clearing || importingWeights) return { ok: false, error: '部署操作进行中' }
+      clearing = true
       try {
-        clearStartedAt = Date.now()
-        runPowershell(['-Action', 'Clear', '-InstallDir', gptSovitsDir()]).catch((e) => console.error('[atri] clear:', e && e.message ? e.message : e))
+        const result = await runPowershell(['-Action', 'Clear', '-InstallDir', dir])
+        if (result.exitCode !== 0) throw new Error('清除失败，请检查目录归属、链接和文件占用')
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
+      } finally {
+        clearing = false
       }
     }))
 
@@ -1591,14 +1646,19 @@ return {
     ctx.effect(() => harness.handle('importGptWeights', async (args) => {
       const modelDir = args && typeof args.path === 'string' ? args.path.trim() : ''
       if (!modelDir) return { ok: false, error: '请填写权重文件夹路径' }
+      if (deploying || clearing || importingWeights) return { ok: false, error: '部署操作进行中' }
+      importingWeights = true
       try {
         const ok1 = await hasAnyFile(modelDir, '.pth')
         const ok2 = await hasAnyFile(modelDir, '.ckpt')
         if (!ok1 || !ok2) return { ok: false, error: '该文件夹缺少权重文件（需要 *.pth 与 *.ckpt）' }
-        await runPowershell(['-Action', 'ImportWeights', '-InstallDir', gptSovitsDir(), '-ModelDir', modelDir])
+        const result = await runPowershell(['-Action', 'ImportWeights', '-InstallDir', gptSovitsDir(), '-ModelDir', modelDir])
+        if (result.exitCode !== 0) throw new Error('权重导入或 API 重启失败，请检查部署目录权限及 9880 端口是否被旧服务占用')
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
+      } finally {
+        importingWeights = false
       }
     }))
 
@@ -1681,17 +1741,13 @@ return {
 
     // ---------------- 启动 ----------------
     console.log('[atri] 启动路径: ROOT=', ROOT, 'DATA_DIR=', DATA_DIR)
-    ensureDataDirs().then(() => {
-      adoptSessionPaths().then(() => {
-        ensureDataDirs().then(() => {
-          loadConfig().catch((e) => console.error('[atri] loadConfig:', e))
-          loadPersona().catch((e) => console.error('[atri] loadPersona:', e))
-          loadMemory().then(() => {
-            console.log('[atri] 记忆已加载:', memory.history.length, '条历史,', memory.facts.length, '条长期事实')
-          }).catch((e) => console.error('[atri] loadMemory:', e))
-          probeRefAudio().catch((e) => console.error('[atri] probeRefAudio:', e))
-        })
-      })
+    configWrites = ensureDataDirs().then(adoptSessionPaths).then(ensureDataDirs).then(loadConfig)
+    configWrites.then(() => {
+      loadPersona().catch((e) => console.error('[atri] loadPersona:', e))
+      loadMemory().then(() => {
+        console.log('[atri] 记忆已加载:', memory.history.length, '条历史,', memory.facts.length, '条长期事实')
+      }).catch((e) => console.error('[atri] loadMemory:', e))
+      probeRefAudio().catch((e) => console.error('[atri] probeRefAudio:', e))
     })
     console.log('[atri] ATRI v1 host 已就绪。配置:', JSON.stringify({ voiceOn: config.voiceOn, chatOn: config.chatOn, idleChatOn: config.idleChatOn, tts: config.provider }))
   },

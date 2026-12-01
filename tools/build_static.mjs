@@ -25,8 +25,21 @@ const HOST_SHIM = `    // ---------------- 静态版 RPC 桥（harness → /atri
         const h = typeof m === 'string' ? rpcHandlers.get(m) : undefined
         if (h === undefined) { sendJson(res, 404, { error: 'no such rpc' }); return }
         let args = {}
-        if (typeof q.args === 'string' && q.args.length > 0) {
-          try { args = JSON.parse(q.args) } catch (e) { /* ignore */ }
+        const readOnly = m === 'getStatus' || m === 'gptStatus'
+        if (req.method === 'POST') {
+          if (req.headers['sec-fetch-site'] === 'cross-site') {
+            sendJson(res, 403, { error: 'cross-site RPC denied' }); return
+          }
+          if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+            sendJson(res, 415, { error: 'expected application/json' }); return
+          }
+          if (q.args !== undefined) { sendJson(res, 400, { error: 'send RPC arguments in the body' }); return }
+          try {
+            args = JSON.parse(new TextDecoder().decode(await readBody(req, 16384)))
+            if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error()
+          } catch (e) { sendJson(res, 400, { error: 'invalid RPC arguments' }); return }
+        } else if (req.method !== 'GET' || !readOnly) {
+          sendJson(res, 405, { error: 'method not allowed' }); return
         }
         try { sendJson(res, 200, await h(args)) } catch (e) {
           sendJson(res, 500, { error: e && e.message ? e.message : String(e) })
@@ -55,7 +68,7 @@ const STATIC_PATHS = `    // 静态版路径（由 tools/build_static.mjs 生成
 `
 
 function transformHost() {
-  let s = readFileSync(join(ROOT, 'plugin/src/host.js'), 'utf8')
+  let s = readFileSync(join(ROOT, 'plugin/src/host.js'), 'utf8').replace(/\r\n/g, '\n')
   const marker = `return {\n  inject: ['timer'],\n  apply(ctx) {`
   if (!s.includes(marker)) throw new Error('plugin/src/host.js: 找不到注入标记')
   s = s.replace(marker, `// 静态版 host（由 tools/build_static.mjs 生成，勿手改）
@@ -84,7 +97,7 @@ export function apply(ctx) {`)
 }
 
 function transformClient() {
-  let s = readFileSync(join(ROOT, 'plugin/src/client.js'), 'utf8')
+  let s = readFileSync(join(ROOT, 'plugin/src/client.js'), 'utf8').replace(/\r\n/g, '\n')
   const marker = `return {\n  inject: ['timer'],\n  apply(ctx) {`
   if (!s.includes(marker)) throw new Error('plugin/src/client.js: 找不到注入标记')
   s = s.replace(marker, `// 静态版 client（由 tools/build_static.mjs 生成，勿手改）
@@ -97,8 +110,14 @@ export function apply(ctx) {`)
   s = s.replace(anchor, anchor + `    // ---------------- 静态版桥接（host → fetch；styles → DOM） ----------------
     const hostLocal = {
       call: async (m, args) => {
-        const res = await fetch('/atri/rpc?m=' + encodeURIComponent(m) + '&args=' + encodeURIComponent(JSON.stringify(args || {})), { cache: 'no-store' })
-        return await res.json()
+        const readOnly = m === 'getStatus' || m === 'gptStatus'
+        const options = readOnly ? {} : {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}),
+        }
+        const res = await fetch('/atri/rpc?m=' + encodeURIComponent(m), { ...options, cache: 'no-store' })
+        const result = await res.json()
+        if (!res.ok) throw new Error(result.error || 'ATRI RPC failed')
+        return result
       },
     }
     function domCss(css) {

@@ -69,7 +69,7 @@ cd atri-for-dsh
 > **权重说明（重要）**：ATRI 权重（`atri_e25_s5250.pth` + `atri-e10.ckpt`）与参考音频（wav）为粉丝训练/提取素材，**不随插件分发**（版权与体积原因），请自行获取（如 [HuggingFace: 2DIPW/ATRI_GPT-SoVITS](https://huggingface.co/2DIPW/ATRI_GPT-SoVITS)，含权重和参考音频）。
 
 **部署与导入流程（设置页「亚托莉原声」卡片）：**
-1. **部署**：点「一键部署」自动 clone 官方仓库 + 装依赖 + 启动 API（约 2GB / 20~60 分钟）。部署位置默认 `%DSH_HOME%\atri\gptsovits\`，可在卡片「部署位置」输入框改成任意目录并「保存位置」；
+1. **部署**：点「一键部署」自动 clone 官方仓库 + 装依赖 + 启动 API（约 2GB / 20~60 分钟）。默认位置为 `%DSH_HOME%\atri\gptsovits\`。自定义位置时，为新部署选择专用空目录。插件会记录其归属，「清除」会显示完整路径并要求确认。旧版和手动部署可继续使用，需要清理时请手动核对目录；
 2. **导入权重**：把下载解压出的模型文件夹（含 `atri_e25_s5250.pth`、`atri-e10.ckpt` 与参考音频 wav）路径填到「导入权重」输入框，点「导入」——权重会自动复制到部署目录的 `GPT_weights\` / `SoVITS_weights\`，参考音频复制到 `%DSH_HOME%\atri\refs\`，随后自动重启 API；
 3. **启用**：在「语音合成」页把 TTS 通道切到 **GPT-SoVITS**，即可听到亚托莉原声。
 

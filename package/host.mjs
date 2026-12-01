@@ -1678,7 +1678,8 @@ export function apply(ctx) {
         const ok1 = await hasAnyFile(modelDir, '.pth')
         const ok2 = await hasAnyFile(modelDir, '.ckpt')
         if (!ok1 || !ok2) return { ok: false, error: '该文件夹缺少权重文件（需要 *.pth 与 *.ckpt）' }
-        await runPowershell(['-Action', 'ImportWeights', '-InstallDir', gptSovitsDir(), '-ModelDir', modelDir])
+        const result = await runPowershell(['-Action', 'ImportWeights', '-InstallDir', gptSovitsDir(), '-ModelDir', modelDir])
+        if (result.exitCode !== 0) throw new Error('权重导入或 API 重启失败，请检查部署目录权限及 9880 端口是否被旧服务占用')
         return { ok: true }
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) }
